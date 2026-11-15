@@ -1,0 +1,92 @@
+import type { z } from 'zod';
+import {
+  chatErrorSchema, htmlExportSourceSchema, CHAT_MAX_INPUT_BYTES,
+  CHAT_MAX_RESULT_BYTES, CHAT_MAX_HTML_SOURCE_BYTES, type ChatError,
+} from '../../shared/src/index.js';
+
+export class ApiClientError extends Error {
+  readonly code: string;
+  readonly unknownOutcome: boolean;
+  constructor(readonly detail: ChatError, unknownOutcome = false) {
+    super(detail.message);
+    this.name = 'ApiClientError';
+    this.code = detail.code;
+    this.unknownOutcome = unknownOutcome;
+  }
+}
+
+function failure(code: string, message: string, remedy: string, unknownOutcome = false) {
+  return new ApiClientError({ code, message, remedy }, unknownOutcome);
+}
+const uncertain = () => failure('OUTCOME_UNKNOWN', 'The mutation outcome is unknown.', 'Look up the original request ID; retry only the identical request with that same ID.', true);
+
+export function getApiBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = env.ADR_DIAGRAM_API_URL?.trim() || 'http://localhost:3000';
+  const invalid = () => failure('INVALID_INPUT', 'ADR_DIAGRAM_API_URL must be an absolute HTTP or HTTPS URL without credentials, query, or fragment.', 'Correct ADR_DIAGRAM_API_URL and restart the adapter.');
+  let url: URL;
+  try { url = new URL(raw); } catch { throw invalid(); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw invalid();
+  return url.toString().replace(/\/$/, '');
+}
+
+async function readBounded(response: Response, limit: number): Promise<string> {
+  const oversized = () => failure('LIMIT_EXCEEDED', 'The service response exceeds the byte limit.', 'Use a smaller page or reduce the export scope.');
+  const length = response.headers.get('content-length');
+  if (length && Number(length) > limit) { await response.body?.cancel(); throw oversized(); }
+  const reader = response.body?.getReader();
+  if (!reader) throw failure('SERVICE_UNAVAILABLE', 'The service returned an empty response.', 'Check the API service and retry the read.');
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) { await reader.cancel(); throw oversized(); }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  return Buffer.concat(chunks, total).toString('utf8');
+}
+
+export function createApiClient(options: { baseUrl?: string; fetch?: typeof fetch } = {}) {
+  const baseUrl = getApiBaseUrl({ ADR_DIAGRAM_API_URL: options.baseUrl ?? getApiBaseUrl() });
+  const fetcher = options.fetch ?? globalThis.fetch;
+  async function request<T>(path: string, schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: { payload?: unknown; mutation?: boolean } = {}, maxBytes = CHAT_MAX_RESULT_BYTES): Promise<T> {
+    if (!path.startsWith('/') || path.startsWith('//')) throw failure('INVALID_INPUT', 'Expected an API-relative path.', 'Use a configured API endpoint.');
+    let body: string | undefined;
+    try { body = input.payload === undefined ? undefined : JSON.stringify(input.payload); }
+    catch { throw failure('INVALID_INPUT', 'The request cannot be serialized as JSON.', 'Correct the request payload.'); }
+    if (body && Buffer.byteLength(body) > CHAT_MAX_INPUT_BYTES) throw failure('LIMIT_EXCEEDED', 'Request exceeds the 1 MiB input limit.', 'Reduce the request to at most 100 edits and 1 MiB.');
+    let response: Response;
+    try {
+      response = await fetcher(baseUrl + path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        body, signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      throw input.mutation ? uncertain() : failure('SERVICE_UNAVAILABLE', 'Could not reach the ADR Diagram service.', 'Check ADR_DIAGRAM_API_URL and start the backend service.');
+    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(await readBounded(response, maxBytes)); }
+    catch (error) {
+      if (input.mutation) throw uncertain();
+      if (error instanceof ApiClientError) throw error;
+      throw failure('SERVICE_UNAVAILABLE', 'The service returned an invalid or interrupted response.', 'Check the backend service and retry the read.');
+    }
+    if (!response.ok) {
+      if (input.mutation && response.status >= 500) throw uncertain();
+      const detail = chatErrorSchema.safeParse(parsed);
+      if (detail.success && response.status < 500) throw new ApiClientError(detail.data);
+      throw input.mutation ? uncertain() : failure('SERVICE_UNAVAILABLE', 'The service could not complete the request.', 'Check the backend service and retry the read.');
+    }
+    const result = schema.safeParse(parsed);
+    if (!result.success) throw input.mutation ? uncertain() : failure('SERVICE_UNAVAILABLE', 'The service response does not match the API contract.', 'Check that the adapter and backend versions match, then retry the read.');
+    return result.data;
+  }
+  return {
+    request,
+    getHtmlSource: (path: string) => request(path, htmlExportSourceSchema, {}, CHAT_MAX_HTML_SOURCE_BYTES),
+  };
+}

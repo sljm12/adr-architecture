@@ -1,0 +1,21 @@
+import type { z } from 'zod';
+import type { chatCommandSchema, chatResultSchema, chatEditSchema, chatErrorSchema } from './validation';
+import type * as Contracts from './validation';
+
+export type ChatCommand = z.infer<typeof chatCommandSchema>;
+export type ChatResult = z.infer<typeof chatResultSchema>;
+export type ChatEdit = z.infer<typeof chatEditSchema>;
+export type ChatError = z.infer<typeof chatErrorSchema>;
+export type ChatCreateRequest = z.infer<typeof Contracts.chatCreateRequestSchema>;
+export type ChatEditRequest = z.infer<typeof Contracts.chatEditRequestSchema>;
+export type ChatRecoveryRequest = z.infer<typeof Contracts.chatRecoveryRequestSchema>;
+export type ChatMutationResult = z.infer<typeof Contracts.chatMutationResultSchema>;
+export type ChatListResult = z.infer<typeof Contracts.chatListResultSchema>;
+export type ChatInspectionResult = z.infer<typeof Contracts.chatInspectionResultSchema>;
+export const CHAT_MAX_INPUT_BYTES = 1_048_576;
+export const CHAT_MAX_EDITS = 100;
+export const CHAT_MAX_PAGE_SIZE = 100;
+export const CHAT_MAX_RESULT_BYTES = 8_388_608;
+export const CHAT_DEFAULT_PAGE_SIZE = 50;
+export const CHAT_MAX_HTML_SOURCE_BYTES = 33_554_432;
+export const CHAT_MAX_ZIP_BYTES = 16_777_216;

@@ -2,9 +2,11 @@
   "name": "adr-diagram",
   "private": true,
   "scripts": {
-    "build": "npm run build:api && npm run build --prefix frontend && npm run build --prefix cli",
+    "build": "npm run build:api && npm run build --prefix frontend && npm run build --prefix cli && npm run build:mcp",
     "build:api": "npm run build --prefix shared && npm run build --prefix backend && esbuild backend/src/server.ts --bundle --platform=node --format=esm --packages=external --target=node24 --outfile=backend/build/server.mjs",
     "cli": "tsx cli/src/main.ts",
+    "mcp": "tsx mcp/src/main.ts",
+    "build:mcp": "npm run build --prefix shared && npm run build --prefix mcp && esbuild mcp/src/main.ts --bundle --platform=node --format=esm --packages=external --target=node24 --outfile=mcp/build/main.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "lint": "eslint .",
@@ -21,6 +23,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^3.25.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "zustand": "^5.0.0"
   },
   "devDependencies": {
