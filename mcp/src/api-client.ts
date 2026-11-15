@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import {
-  chatErrorSchema, htmlExportSourceSchema, CHAT_MAX_INPUT_BYTES,
+  chatErrorSchema, htmlExportSourceSchema, chatListInputSchema, chatInspectInputSchema, chatListResultSchema, chatInspectionResultSchema, CHAT_MAX_INPUT_BYTES,
   CHAT_MAX_RESULT_BYTES, CHAT_MAX_HTML_SOURCE_BYTES, type ChatError,
 } from '../../shared/src/index.js';
 
@@ -87,6 +87,15 @@ export function createApiClient(options: { baseUrl?: string; fetch?: typeof fetc
   }
   return {
     request,
+    listDiagrams: (input: unknown) => {
+      const query = chatListInputSchema.parse(input);
+      const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));
+      return request('/chat/diagrams?' + params, chatListResultSchema);
+    },
+    inspectDiagram: (input: unknown) => {
+      const query = chatInspectInputSchema.parse(input);
+      return request('/chat/diagrams/' + query.diagramId + (query.cursor ? '?cursor=' + encodeURIComponent(query.cursor) : ''), chatInspectionResultSchema);
+    },
     getHtmlSource: (path: string) => request(path, htmlExportSourceSchema, {}, CHAT_MAX_HTML_SOURCE_BYTES),
   };
 }

@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
-import { ZodError } from 'zod';
-import { uuidSchema, type ChatError } from '../../../shared/src/index';
+import { z, ZodError } from 'zod';
+import {
+  uuidSchema, getDiagramOwnerId, chatListInputSchema, chatInspectInputSchema,
+  chatListResultSchema, chatInspectionResultSchema, architectureDecisionRecordSchema,
+  componentSchema, relationshipSchema, CHAT_MAX_RESULT_BYTES, CHAT_DEFAULT_PAGE_SIZE, CHAT_MAX_PAGE_SIZE,
+  type ChatError, type DiagramSummary, type ChatListResult, type ChatInspectionResult,
+} from '../../../shared/src/index';
 import { GraphTransaction, type GraphTransactionContext } from '../persistence/graph-transaction';
 import type { AdrRepositoryLike } from '../persistence/adr-repository';
 import type { DiagramRepositoryLike } from '../persistence/diagram-repository';
@@ -32,6 +37,64 @@ export class ChatDiagramService {
   private readonly graph: GraphTransaction;
   constructor(private readonly diagrams: DiagramRepositoryLike, adrs: AdrRepositoryLike) {
     this.graph = new GraphTransaction(diagrams, adrs);
+  }
+
+  async list(input: unknown) {
+    const query = chatListInputSchema.parse(input);
+    const filter = query.name?.trim().toLowerCase() ?? '';
+    const pageSize = query.pageSize ?? CHAT_DEFAULT_PAGE_SIZE;
+    return this.graph.runCollection(async context => {
+      const summaries = await new ContainerContextService(context.diagrams).summaries('active');
+      const items = summaries.filter(item => item.name.toLowerCase().includes(filter)).map(summary)
+        .sort((a, b) => compare(a.name.trim().toLowerCase(), b.name.trim().toLowerCase()) || compare(a.id, b.id));
+      const raw = await context.diagrams.readArchiveRows(items.map(item => item.id));
+      const epochs = await Promise.all(items.map(async item => ({ id: item.id, epoch: await context.diagrams.getConfirmationEpoch(item.id) })));
+      const snapshot = deriveChatStateToken({ items, diagrams: raw.diagrams, epochs });
+      const key = JSON.stringify([filter, pageSize]);
+      const offset = readCursor(query.cursor, 'list', key, snapshot, items.length);
+      const base: ChatListResult = { savedState: true, complete: true, nextCursor: null, items: [], counts: { diagrams: items.length } };
+      return chatListResultSchema.parse(page(base, items, offset, pageSize, 'items', 'list', key, snapshot));
+    });
+  }
+
+  async inspect(input: unknown) {
+    const query = chatInspectInputSchema.parse(input);
+    if (!await this.diagrams.getGraphMembership(query.diagramId)) throw this.missing();
+    return this.graph.run(query.diagramId, [], async context => {
+      const saved = await this.readSavedStateInTransaction(query.diagramId, context);
+      const { document, stateToken, evidence, resolved } = saved;
+      const records: ChatInspectionResult['records'] = [];
+      for (const component of document.components) records.push({ kind: 'component', data: componentSchema.parse(component) });
+      for (const relationship of document.relationships) records.push({ kind: 'relationship', data: relationshipSchema.parse(relationship) });
+      for (const group of document.groups) records.push({ kind: 'group', data: group });
+      for (const adr of evidence.local.adrs) records.push({ kind: 'adr', data: architectureDecisionRecordSchema.parse({
+        ...adr, componentIds: evidence.local.adrComponentLinks.filter(link => link.adrId === adr.id).map(link => link.componentId),
+        relationshipIds: evidence.local.adrRelationshipLinks.filter(link => link.adrId === adr.id).map(link => link.relationshipId),
+      }) });
+      for (const source of resolved?.sources ?? []) {
+        const immediate = evidence.rawSources.find(component => component.id === source.id)!;
+        const canonicalId = 'canonicalSourceComponentId' in source ? source.canonicalSourceComponentId : source.id;
+        const canonicalSource = evidence.rawSources.find(component => component.id === canonicalId)!;
+        const component = await context.diagrams.get(immediate.diagramId);
+        const projected = component?.components.find(component => component.id === source.id);
+        if (!projected || !canonicalSource) throw new ApiConflictError('A saved supporting source cannot be resolved.', 'DIAGRAM_REFERENCE_BROKEN');
+        records.push({ kind: 'source', data: { id: source.id, canonicalSourceComponentId: canonicalId, owningDiagramId: canonicalSource.diagramId, component: componentSchema.parse({ ...projected, ...source, id: projected.id, diagramId: projected.diagramId }) } });
+      }
+      for (const child of await context.diagrams.findChildren(document.id)) {
+        if (child.status === 'active') records.push({ kind: 'child', data: summary(child) });
+      }
+      records.sort((a, b) => compare(a.kind, b.kind) || compare(a.data.id, b.data.id));
+      const counts: Record<string, number> = {};
+      for (const kind of ['component', 'relationship', 'group', 'adr', 'source', 'child']) counts[kind] = records.filter(record => record.kind === kind).length;
+      const offset = readCursor(query.cursor, 'inspect', document.id, stateToken, records.length);
+      const { components: _components, relationships: _relationships, groups: _groups, trashedAt: _trashed, ...header } = document;
+      const base: ChatInspectionResult = {
+        savedState: true, complete: true, nextCursor: null, diagramId: document.id, stateToken, counts, records: [],
+        ...(offset === 0 ? { header: { ...header, kind: document.kind ?? 'general', scope: document.scope ?? null, boundary: document.boundary ?? null,
+          permittedOperations: document.kind === 'container' || document.kind === 'component' ? ['inspect', 'include_supporting', 'edit_internal_elements', 'edit_relationships'] : ['inspect', 'rename_diagram', 'edit_elements', 'edit_relationships', 'edit_groups'] } } : {}),
+      };
+      return chatInspectionResultSchema.parse(page(base, records, offset, CHAT_MAX_PAGE_SIZE, 'records', 'inspect', document.id, stateToken));
+    });
   }
 
   async readSavedState(input: string) {
@@ -102,4 +165,43 @@ export class ChatDiagramService {
   private missing() {
     return new ChatDiagramError(404, { code: 'NOT_FOUND', message: 'Saved diagram not found.', remedy: 'Discover diagrams again and use an active diagram UUID.' });
   }
+}
+
+const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+const summary = (document: DiagramSummary) => ({
+  id: document.id, name: document.name, level: document.kind === 'container' || document.kind === 'component' ? document.kind : 'system-context' as const,
+  parentDiagramId: document.scope?.parentDiagramId ?? null,
+  ownerComponentId: getDiagramOwnerId(document), updatedAt: document.updatedAt,
+});
+const cursorSchema = z.object({ kind: z.enum(['list', 'inspect']), key: z.string(), snapshot: z.string(), offset: z.number().int().positive() }).strict();
+function readCursor(value: string | undefined, kind: string, key: string, snapshot: string, length: number) {
+  if (!value) return 0;
+  let parsed: z.infer<typeof cursorSchema>;
+  try {
+    if (value.length > 4096 || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error();
+    parsed = cursorSchema.parse(JSON.parse(Buffer.from(value, 'base64url').toString('utf8')));
+  } catch { throw new ChatDiagramError(400, { code: 'INVALID_INPUT', message: 'Invalid continuation cursor.', remedy: 'Start a new list or inspection without a cursor.' }); }
+  if (parsed.kind !== kind || parsed.key !== key || parsed.snapshot !== snapshot || parsed.offset >= length)
+    throw new ChatDiagramError(409, { code: 'CURSOR_STALE', message: 'The saved page context changed.', remedy: 'Start again without a cursor and follow the new continuation pages.' });
+  return parsed.offset;
+}
+function page<T extends ChatListResult | ChatInspectionResult, R>(base: T, rows: R[], offset: number, limit: number, field: 'items' | 'records', kind: string, key: string, snapshot: string): T {
+  const selected: R[] = [];
+  const result = (end: number) => ({ ...base, [field]: selected, complete: end === rows.length,
+    nextCursor: end === rows.length ? null : Buffer.from(JSON.stringify({ kind, key, snapshot, offset: end })).toString('base64url') });
+  const fits = (value: unknown) => {
+    const text = JSON.stringify(value);
+    return Buffer.byteLength(JSON.stringify({ structuredContent: value, content: [{ type: 'text', text }] })) <= CHAT_MAX_RESULT_BYTES - 4096;
+  };
+  while (offset + selected.length < rows.length && selected.length < limit) {
+    selected.push(rows[offset + selected.length]);
+    if (!fits(result(offset + selected.length))) {
+      selected.pop();
+      if (!selected.length) throw new ChatDiagramError(413, { code: 'LIMIT_EXCEEDED', message: 'A saved record cannot fit in one complete result page.', remedy: 'Reduce the oversized artifact text in the editor before inspecting again.', fields: { [field + '[' + offset + ']']: 'Record exceeds the result byte limit.' } });
+      break;
+    }
+  }
+  const output = result(offset + selected.length);
+  if (!fits(output)) throw new ChatDiagramError(413, { code: 'LIMIT_EXCEEDED', message: 'Page metadata exceeds the result byte limit.', remedy: 'Reduce the saved metadata before inspecting again.' });
+  return output;
 }

@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import {
   uuidSchema, componentNameSchema, positionSchema, groupSizeSchema, groupMemberIdsSchema,
-  relationshipDirectionSchema, containerTypeSchema, diagramDocumentSchema,
+  relationshipDirectionSchema, containerTypeSchema,
   componentSchema, relationshipSchema, systemGroupSchema, architectureDecisionRecordSchema,
+  diagramSummarySchema, boundaryLayoutSchema,
 } from '../validation/schemas';
 import { CHAT_MAX_EDITS, CHAT_MAX_PAGE_SIZE } from './types';
 
@@ -138,7 +139,7 @@ export const chatInspectionRecordSchema = z.discriminatedUnion('kind', [
 ]);
 export const chatInspectionResultSchema = z.object({
   ...pagination, diagramId: uuid, stateToken: token, counts: z.record(z.number().int().nonnegative()),
-  header: diagramDocumentSchema.optional(), records: z.array(chatInspectionRecordSchema).max(CHAT_MAX_PAGE_SIZE),
+  header: diagramSummarySchema.innerType().extend({ boundary: boundaryLayoutSchema.nullable(), permittedOperations: z.array(z.string()) }).strict().optional(), records: z.array(chatInspectionRecordSchema).max(CHAT_MAX_PAGE_SIZE),
 }).strict().refine(coherentPage, 'Complete must agree with the continuation cursor');
 export const chatRecoveryInspectionSchema = z.object({
   diagramId: uuid, stateToken: token, availability: z.enum(['absent', 'available', 'ineligible']),

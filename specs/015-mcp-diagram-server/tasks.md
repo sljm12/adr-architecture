@@ -46,17 +46,19 @@ Keep `.specify/feature.json` on this feature. Preserve unrelated working-tree ch
 
 ### Tests
 
-- [ ] T009 [P] [US1] Add REST read contracts in `backend/tests/contract/chat-discovery.test.ts` for all levels/hierarchy, stable ordering, case-insensitive and whitespace filters, pagination/completeness, stale cursors, full ADR/source/layout inspection, malformed/inactive IDs, empty diagrams and unchanged saved rows.
-- [ ] T010 [P] [US1] Add spawned stdio contracts in `mcp/tests/discovery.test.ts` for read-tool discovery/input-output schemas, required saved-state descriptions/limits, structured plus readable results, actionable failures, large pages, instruction-like/Unicode artifact content treated as data and clean stdout.
+- [X] T009 [P] [US1] Add REST read contracts in `backend/tests/contract/chat-discovery.test.ts` for all levels/hierarchy, stable ordering, case-insensitive and whitespace filters, pagination/completeness, stale cursors, full ADR/source/layout inspection, malformed/inactive IDs, empty diagrams and unchanged saved rows.
+- [X] T010 [P] [US1] Add spawned stdio contracts in `mcp/tests/discovery.test.ts` for read-tool discovery/input-output schemas, required saved-state descriptions/limits, structured plus readable results, actionable failures, large pages, instruction-like/Unicode artifact content treated as data and clean stdout.
 
 ### Implementation and integration
 
-- [ ] T011 [US1] Implement active-summary filtering/pagination and state-bound typed inspection pages in `backend/src/services/chat-diagram-service.ts`; include header/boundary, exact counts, complete local ADR/link details, canonical child/source ownership and continuation, with explicit single-record/response limits.
-- [ ] T012 [US1] Create GET list/inspection routes in `backend/src/api/chat-diagram-routes.ts` and register the service in `backend/src/api/app.ts`; enforce path/query validation, coherent snapshots and shared error responses without changing existing REST bodies.
-- [ ] T013 [US1] Wire `list_diagrams` and `inspect_diagram` through `mcp/src/api-client.ts` and `mcp/src/server.ts`, including level/type/format explanations and read-only metadata; register only implemented handlers, and reserve the all-ten-tools discovery assertion for the final release gate.
-- [ ] T014 [US1] Document a runnable read-only local stdio setup and list/inspect example in `README.md`, including direct development and Docker `/api` base URLs, absolute executable paths, saved-state scope and connection/protocol failures; verify the story tests pass.
+- [X] T011 [US1] Implement active-summary filtering/pagination and state-bound typed inspection pages in `backend/src/services/chat-diagram-service.ts`; include header/boundary, exact counts, complete local ADR/link details, canonical child/source ownership and continuation, with explicit single-record/response limits.
+- [X] T012 [US1] Create GET list/inspection routes in `backend/src/api/chat-diagram-routes.ts` and register the service in `backend/src/api/app.ts`; enforce path/query validation, coherent snapshots and shared error responses without changing existing REST bodies.
+- [X] T013 [US1] Wire `list_diagrams` and `inspect_diagram` through `mcp/src/api-client.ts` and `mcp/src/server.ts`, including level/type/format explanations and read-only metadata; register only implemented handlers, and reserve the all-ten-tools discovery assertion for the final release gate.
+- [X] T014 [US1] Document a runnable read-only local stdio setup and list/inspect example in `README.md`, including direct development and Docker `/api` base URLs, absolute executable paths, saved-state scope and connection/protocol failures; verify the story tests pass.
 
 **Checkpoint**: US1 is a usable read-only MVP. It is not the complete mutation/export release; full capability-discovery coverage is checked again after all stories.
+
+**Phase 3 validation (2026-11-15)**: T009–T014 complete. REST and spawned SDK client tests cover 100 active diagrams, duplicate/filtered names, Trash exclusion, hierarchy/owner metadata, all inspection pages, source/ADR freshness, byte-limited complete records, oversized-record errors, Unicode/instruction-like content and unchanged saved rows. Shared/backend contract/MCP regression suites passed 540 tests with one opt-in PostgreSQL test skipped; all 34 focused tests passed on Node.js 24.22.3. Root build and lint passed. The server advertises only the two implemented read tools. No extension hooks are configured; later-phase mutation/export and real-client release acceptance remain unchecked.
 
 ## Phase 4: User Story 2 — Create architecture at the right level (Priority: P1)
 

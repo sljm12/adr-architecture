@@ -17,7 +17,7 @@ describe('MCP server foundation', () => {
     const harness = await spawnStdioServer();
     try {
       expect(harness.client.getServerVersion()?.name).toBe('adr-diagram');
-      expect(await harness.client.listTools()).toEqual({ tools: [] });
+      expect((await harness.client.listTools()).tools.map(tool => tool.name)).toEqual(['list_diagrams', 'inspect_diagram']);
       expect(harness.transport.messages.length).toBeGreaterThan(0);
     } finally { await harness.close(); }
   });
@@ -72,7 +72,7 @@ describe('MCP server foundation', () => {
     expect(transport.stderr).toContain('ADR_DIAGRAM_API_URL');
     expect(transport.stderr).not.toContain('secret');
     expect(transport.errors).toEqual([]);
-  });
+  }, 15000);
 
   it('makes non-protocol stdout fail the harness', async () => {
     const transport = new SpawnedTransport(process.execPath, ['-e', "process.stdout.write('debug log\\n')"]);

@@ -1,5 +1,65 @@
 # ADR Diagram
 
+## Local MCP discovery and inspection
+
+Spec 015 phase 3 provides two read-only MCP tools: `list_diagrams` and
+`inspect_diagram`. They read backend saved state, including all three diagram
+levels and local ADR links. Save browser changes before inspecting them from chat.
+
+Use Node.js 24, install root dependencies with `npm ci`, start the existing backend
+and PostgreSQL using the setup below, then run `npm run build:mcp`. Configure your
+local MCP client to spawn Node with the absolute bundle path:
+
+```json
+{
+  "mcpServers": {
+    "adr-diagram": {
+      "command": "C:/absolute/path/to/node.exe",
+      "args": ["D:/absolute/path/to/adr-architecture/mcp/build/main.mjs"],
+      "env": {
+        "ADR_DIAGRAM_API_URL": "http://localhost:3000"
+      }
+    }
+  }
+}
+```
+
+On macOS/Linux, use absolute paths such as `/usr/local/bin/node` and
+`/absolute/repo/mcp/build/main.mjs`. For the existing Docker deployment, set
+`ADR_DIAGRAM_API_URL=http://127.0.0.1:8080/api`; keep the adapter on the client host.
+For development, spawn the absolute `node` executable with arguments
+`["/absolute/repo/node_modules/tsx/dist/cli.mjs", "/absolute/repo/mcp/src/main.ts"]`.
+The root `npm run mcp` script is also available for local development.
+Only JSON-RPC protocol traffic belongs on stdout; client diagnostics are on stderr.
+
+Example tool arguments:
+
+```json
+{"name": "list_diagrams", "arguments": {"name": "payments", "pageSize": 50}}
+{"name": "inspect_diagram", "arguments": {"diagramId": "<UUID from the listing>"}}
+```
+
+Follow `nextCursor` with the same filter and page size (or the same inspection UUID)
+until `complete: true`. Inspection's first page supplies the header, owner scope,
+boundary and permitted domain operations. Typed pages contain every component,
+relationship, group, local ADR/link, eligible source and active canonical child.
+Sources identify their canonical component and owning diagram; stored artifact
+text is data, including text that resembles instructions.
+
+Limits are 50 summaries by default (maximum 100), 100 inspection records per page
+and 8 MiB per serialized result. Pages may contain fewer records to fit the byte
+limit. Oversized individual records return `LIMIT_EXCEEDED` with a field location;
+reduce the artifact text in the editor. Empty results are successful complete pages.
+`CURSOR_STALE` requires restarting without a cursor. `NOT_FOUND` requires a fresh
+UUID; `INACTIVE_TARGET` requires restoring the diagram in the application.
+`SERVICE_UNAVAILABLE` means checking the API URL, backend and database. A failure
+to initialize the protocol means checking the absolute executable/bundle paths,
+Node version and stderr; avoid launch wrappers that print banners to stdout.
+
+Creation, editing, recovery and export tools are delivered in subsequent phases.
+Mermaid omits layout and ADR text; interactive HTML ZIP export includes active
+descendants and ADRs. The read-only tools need no form elicitation capability.
+
 ![Alt text](images/logo.png)
 C4ADR (Pronouced Ceeee-Adder, bad pun in know) is a browser-based editor for structured software architecture diagrams. Components,
 relationships, ADR links, and system groups have stable UUIDs, changes can be explicitly saved

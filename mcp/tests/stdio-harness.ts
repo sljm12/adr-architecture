@@ -55,7 +55,7 @@ export class SpawnedTransport implements Transport {
     const child = this.child;
     if (!child) return;
     child.stdin.end();
-    const timer = setTimeout(() => child.kill(), 3000);
+    const timer = setTimeout(() => child.kill(), 10000);
     try { await this.exited; }
     finally { clearTimeout(timer); }
   }

@@ -13,11 +13,14 @@ import { registerContainerDiagramRoutes } from './container-diagram-routes';
 import { registerComponentDiagramRoutes } from './component-diagram-routes';
 import { registerArchiveRoutes } from './archive-routes';
 import { ArchiveService } from '../services/archive-service';
+import { ChatDiagramService } from '../services/chat-diagram-service';
+import { registerChatDiagramRoutes } from './chat-diagram-routes';
 
 export function buildApp(repository: DiagramRepositoryLike = new DiagramRepository(), adrRepository: AdrRepositoryLike = new AdrRepository()) {
   const app = Fastify({ logger: false });
   const service = new DiagramService(repository, adrRepository);
   const adrService = new AdrService(adrRepository, repository);
+  registerChatDiagramRoutes(app, new ChatDiagramService(repository, adrRepository));
 
   app.get('/health', async () => ({ ok: true }));
   registerDiagramRoutes(app, repository, service);
