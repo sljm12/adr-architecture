@@ -1,5 +1,16 @@
 import { pgTable, uuid, varchar, text, doublePrecision, timestamp, bigint, pgEnum, primaryKey, index, uniqueIndex, unique, check, foreignKey, ForeignKeyBuilder, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
+import { jsonb, integer } from 'drizzle-orm/pg-core';
+export const chatOperationResults = pgTable('chat_operation_results', {
+  requestId: uuid('request_id').primaryKey(), operation: text('operation').notNull(), inputDigest: text('input_digest').notNull(),
+  diagramId: uuid('diagram_id').notNull(), result: jsonb('result').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => ({ operationCheck: check('chat_operation_results_operation_check', sql`${table.operation} IN ('create', 'open-child', 'edit', 'recover')`) }));
+export const chatRecoveryCheckpoints = pgTable('chat_recovery_checkpoints', {
+  diagramId: uuid('diagram_id').primaryKey().references(() => diagrams.id, { onDelete: 'cascade' }),
+  checkpointId: uuid('checkpoint_id').notNull().unique(), destructiveRequestId: uuid('destructive_request_id').notNull(),
+  schemaVersion: integer('schema_version').notNull(), beforeSnapshot: jsonb('before_snapshot').notNull(), expectedAfterToken: text('expected_after_token').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => ({ versionCheck: check('chat_recovery_checkpoints_schema_version_check', sql`${table.schemaVersion} = 1`) }));
 export const diagramStatus=pgEnum('diagram_status',['active','trashed']); export const relationshipDirection=pgEnum('relationship_direction',['directed','undirected']);
 export const diagrams=pgTable('diagrams',{
   id:uuid('id').primaryKey(),name:varchar('name',{length:200}).notNull(),status:diagramStatus('status').notNull().default('active'),

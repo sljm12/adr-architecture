@@ -525,7 +525,7 @@ export class DiagramService {
     });
   }
 
-  private async confirmationState(ids: string[], context: CollectionTransactionContext) {
+  private async confirmationState(ids: string[], context: Pick<CollectionTransactionContext, 'diagrams' | 'adrs'>) {
     return { records: await this.graph.readArchiveRows(context,ids), epochs: await Promise.all([...new Set(ids)].sort().map(async id => ({ id, epoch: await context.diagrams.getConfirmationEpoch(id) }))) };
   }
 

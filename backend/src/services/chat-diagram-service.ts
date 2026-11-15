@@ -5,8 +5,14 @@ import {
   chatListResultSchema, chatInspectionResultSchema, architectureDecisionRecordSchema,
   componentSchema, relationshipSchema, CHAT_MAX_RESULT_BYTES, CHAT_DEFAULT_PAGE_SIZE, CHAT_MAX_PAGE_SIZE,
   type ChatError, type DiagramSummary, type ChatListResult, type ChatInspectionResult,
+  chatCreateRequestSchema, chatChildRequestSchema, chatEditRequestSchema, chatMutationResultSchema,
+  validateChatEditsForLevel, placeChatComponents, ChatLayoutError, DEFAULT_COMPONENT_SIZE, calculateGroupBounds,
+  assertDiagramInvariants, diagramDocumentSchema, isMemberWithinGroup,
+  type ChatEdit, type DiagramDocument, type ChatMutationResult,
 } from '../../../shared/src/index';
-import { GraphTransaction, type GraphTransactionContext } from '../persistence/graph-transaction';
+import { GraphTransaction, type GraphTransactionContext, type CollectionTransactionContext } from '../persistence/graph-transaction';
+import { graphRoot } from '../persistence/diagram-repository';
+import { DiagramService } from './diagram-service';
 import type { AdrRepositoryLike } from '../persistence/adr-repository';
 import type { DiagramRepositoryLike } from '../persistence/diagram-repository';
 import { ContainerContextService } from './container-context';
@@ -37,6 +43,135 @@ export class ChatDiagramService {
   private readonly graph: GraphTransaction;
   constructor(private readonly diagrams: DiagramRepositoryLike, adrs: AdrRepositoryLike) {
     this.graph = new GraphTransaction(diagrams, adrs);
+  }
+
+  async operationResult(input: string) {
+    const requestId = uuidSchema.parse(input).toLowerCase();
+    return this.graph.runCollection(async ({ chat }) => {
+      const entry = await chat.get(requestId);
+      return entry ? { requestId, status: 'committed' as const, result: entry.result }
+        : { requestId, status: 'not-recorded' as const, remedy: 'Retry the identical request with this request ID; another transaction may still be in flight.' };
+    });
+  }
+
+  private async mutation(requestId: string, operation: string, request: unknown, action: (context: CollectionTransactionContext) => Promise<ChatMutationResult>) {
+    // Object keys are normalized, but ordered edits must retain their order in the digest.
+    const ordered = (value: unknown): unknown => Array.isArray(value) ? value.map(ordered) : value && typeof value === 'object'
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => compare(a, b)).map(([key, item]) => [key, ordered(item)])) : value;
+    const digest = createHash('sha256').update(JSON.stringify(ordered({ operation, request }))).digest('hex');
+    return this.graph.runCollection(async context => {
+      const prior = await context.chat.get(requestId);
+      if (prior) {
+        if (prior.operation !== operation || prior.inputDigest !== digest) throw new ChatDiagramError(409, { code: 'REQUEST_ID_REUSED', message: 'This request ID already committed different input.', remedy: 'Use the original request unchanged or generate a new request ID.' });
+        return prior.result;
+      }
+      const result = chatMutationResultSchema.parse(await action(context));
+      await context.chat.commit(requestId, operation, digest, result);
+      return result;
+    });
+  }
+
+  private async saved(id: string, context: CollectionTransactionContext) {
+    if (!await context.diagrams.getGraphMembership(id)) throw this.missing();
+    return this.readSavedStateInTransaction(id, { ...context, rootDiagramId: (await graphRoot(context.diagrams, id)).id });
+  }
+
+  private checkState(actual: string, expected: string) {
+    if (actual !== expected) throw new ChatDiagramError(409, { code: 'STATE_CONFLICT', message: 'Saved state changed since inspection.', remedy: 'Inspect again and submit a new request with the current state token.' });
+  }
+
+  async create(input: unknown) {
+    const request = chatCreateRequestSchema.parse(input);
+    return this.mutation(request.requestId, 'create', request, async context => {
+      const now = new Date().toISOString();
+      const document: DiagramDocument = { id: crypto.randomUUID(), name: request.name, kind: 'general', status: 'active', scope: null, boundary: null, createdAt: now, updatedAt: now, trashedAt: null, components: [], relationships: [], groups: [] };
+      const populated = await this.additions(document, request.edits, context, request.rearrange);
+      await context.diagrams.create(populated);
+      const saved = await this.saved(document.id, context);
+      return { status: 'succeeded', diagramId: document.id, stateToken: saved.stateToken, affectedIds: [document.id, ...request.edits.flatMap(edit => 'id' in edit ? [edit.id] : [])], created: true, summary: 'Created and saved Context diagram.' };
+    });
+  }
+
+  async edit(input: unknown) {
+    const request = chatEditRequestSchema.parse(input);
+    return this.mutation(request.requestId, 'edit', request, async context => {
+      const saved = await this.saved(request.diagramId, context);
+      this.checkState(saved.stateToken, request.expectedStateToken);
+      const document = await this.additions(saved.document, request.edits, context, request.rearrange);
+      await context.diagrams.replace(document);
+      const after = await this.saved(request.diagramId, context);
+      return { status: 'succeeded', diagramId: document.id, stateToken: after.stateToken, affectedIds: request.edits.flatMap(edit => 'id' in edit ? [edit.id] : []), summary: 'Saved all additive edits atomically.' };
+    });
+  }
+
+  async openChild(input: unknown) {
+    const request = chatChildRequestSchema.parse(input);
+    return this.mutation(request.requestId, 'open-child', request, async context => {
+      const saved = await this.saved(request.diagramId, context);
+      this.checkState(saved.stateToken, request.expectedStateToken);
+      const opened = request.level === 'container'
+        ? await new ContainerContextService(context.diagrams).createOrOpen(request.diagramId, request.ownerComponentId)
+        : await new DiagramService(context.diagrams, context.adrs).createOrOpenComponentDiagram(request.diagramId, request.ownerComponentId);
+      const child = await this.saved(opened.document.id, context);
+      return { status: 'succeeded', diagramId: child.document.id, stateToken: child.stateToken, affectedIds: [child.document.id], created: opened.created, summary: opened.created ? 'Created canonical child diagram.' : 'Opened canonical saved child diagram.' };
+    });
+  }
+
+  private async additions(original: DiagramDocument, edits: ChatEdit[], context: CollectionTransactionContext, rearrange: boolean) {
+    validateChatEditsForLevel(edits, original.kind ?? 'general');
+    const document = structuredClone(original), automatic = new Set<string>(), newGroups = new Map<string, Extract<ChatEdit, { op: 'add_group' }>>();
+    const records = await this.graph.readArchiveRows(context);
+    const used = new Set([...records.diagrams, ...records.components, ...records.relationships, ...records.systemGroups, ...records.adrs].map(row => row.id));
+    const now = new Date().toISOString(), scoped = document.kind === 'container' || document.kind === 'component';
+    for (const [editIndex, edit] of edits.entries()) {
+      if (!['add_element', 'include_supporting', 'add_relationship', 'add_group'].includes(edit.op)) throw new ChatDiagramError(400, { code: 'INVALID_INPUT', message: 'Only additive edits are available in this phase.', remedy: 'Use add_element, include_supporting, add_relationship or add_group.', editIndex });
+      if (!('id' in edit)) continue;
+      if (used.has(edit.id)) throw new ChatDiagramError(400, { code: 'INVALID_INPUT', message: 'Artifact UUID already exists.', remedy: 'Generate a new UUID for each new artifact.', editIndex });
+      used.add(edit.id);
+      const metadata = { id: edit.id, diagramId: document.id, createdAt: now, updatedAt: now };
+      if (edit.op === 'add_element' || edit.op === 'include_supporting') {
+        if (!edit.position) automatic.add(edit.id);
+        let details: { name: string; description: string | null; type: string | null; containerType?: string | null; technology?: string | null };
+        if (edit.op === 'include_supporting') {
+          const sources = document.kind === 'component'
+            ? (await new ComponentContextService(context.diagrams).contextFromRepository(document, context.diagrams)).sources
+            : (await new ContainerContextService(context.diagrams).contextFromRepository(document, context.diagrams)).sources;
+          const source = sources.find(source => source.id === edit.sourceComponentId);
+          if (!source) throw new ChatDiagramError(400, { code: 'INVALID_INPUT', message: 'Supporting source is not eligible at this level.', remedy: 'Inspect eligible sources and use their immediate source UUID.', editIndex });
+          details = source;
+        } else details = { name: edit.name, description: edit.description ?? null, type: edit.type, containerType: edit.containerType ?? null, technology: edit.technology ?? null };
+        document.components.push({ ...metadata, name: details.name, description: details.description, type: details.type,
+          containerType: (details.containerType ?? null) as 'application' | 'datastore' | null, technology: details.technology ?? null,
+          role: edit.op === 'include_supporting' ? 'external' : scoped ? document.kind as 'container' | 'component' : 'element',
+          sourceComponentId: edit.op === 'include_supporting' ? edit.sourceComponentId : null,
+          position: edit.position ?? { x: 0, y: 0 }, size: edit.size ?? { ...DEFAULT_COMPONENT_SIZE } });
+      } else if (edit.op === 'add_relationship') {
+        if (![edit.sourceComponentId, edit.targetComponentId].every(id => document.components.some(c => c.id === id))) throw new ChatDiagramError(400, { code: 'INVALID_INPUT', message: 'Relationship endpoints must exist before this edit.', remedy: 'Add both endpoints earlier in the request.', editIndex });
+        document.relationships.push({ ...metadata, sourceComponentId: edit.sourceComponentId, targetComponentId: edit.targetComponentId, direction: edit.direction, label: edit.label, protocol: edit.protocol ?? null });
+      } else if (edit.op === 'add_group') {
+        if (!edit.memberComponentIds.every(id => document.components.some(c => c.id === id))) throw new ChatDiagramError(400, { code: 'INVALID_INPUT', message: 'Group members must exist before this edit.', remedy: 'Add the members earlier in the request.', editIndex });
+        newGroups.set(edit.id, edit);
+        document.groups.push({ ...metadata, name: edit.name, memberComponentIds: edit.memberComponentIds, position: edit.position ?? { x: 0, y: 0 }, size: edit.size ?? { width: 1, height: 1 } });
+      }
+    }
+    if (rearrange) for (const component of document.components) automatic.add(component.id);
+    try {
+      const layout = placeChatComponents(document.components, automatic, scoped);
+      document.components = layout.components; document.boundary = layout.boundary;
+      for (const group of document.groups) {
+        const added = newGroups.get(group.id), members = document.components.filter(c => group.memberComponentIds.includes(c.id));
+        if (added || rearrange) { const bounds = calculateGroupBounds(members); group.position = added?.position ?? bounds.position; group.size = added?.size ?? bounds.size; }
+        if (!members.every(c => isMemberWithinGroup(group, c.position, c.size))) throw new ChatLayoutError();
+      }
+    } catch (error) {
+      if (error instanceof ChatLayoutError) throw new ChatDiagramError(400, { code: 'LAYOUT_CONSTRAINT', message: error.message, remedy: 'Provide valid positions, sizes and group enclosure, or explicitly request rearrangement.' });
+      throw error;
+    }
+    const validated = diagramDocumentSchema.parse(document) as DiagramDocument;
+    try { assertDiagramInvariants(validated); }
+    catch (error) { throw new ApiValidationError({}, error instanceof Error ? error.message : 'Invalid final diagram content.'); }
+    return document.kind === 'component' ? new ComponentContextService(context.diagrams).hydrateAndValidateDocument(validated, context.diagrams)
+      : new ContainerContextService(context.diagrams).hydrateAndValidateDocument(validated, context.diagrams);
   }
 
   async list(input: unknown) {

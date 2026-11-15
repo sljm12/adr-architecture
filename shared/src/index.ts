@@ -7,3 +7,4 @@ export * from './export/package-links';
 export * from './export/escaping'; export * from './export/html-snapshot'; export * from './export/svg-layout'; export * from './export/svg-export'; export * from './export/diagram-page'; export * from './export/adr-page'; export * from './export/adr-markdown'; export * from './export/styles'; export * from './export/html-package';
 export * from './chat/types';
 export * from './chat/validation';
+export * from './domain/chat-layout';

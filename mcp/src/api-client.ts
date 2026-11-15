@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import {
   chatErrorSchema, htmlExportSourceSchema, chatListInputSchema, chatInspectInputSchema, chatListResultSchema, chatInspectionResultSchema, CHAT_MAX_INPUT_BYTES,
   CHAT_MAX_RESULT_BYTES, CHAT_MAX_HTML_SOURCE_BYTES, type ChatError,
+  chatCreateRequestSchema, chatChildRequestSchema, chatEditRequestSchema, chatMutationResultSchema, chatOperationStatusSchema, uuidSchema,
 } from '../../shared/src/index.js';
 
 export class ApiClientError extends Error {
@@ -85,8 +86,30 @@ export function createApiClient(options: { baseUrl?: string; fetch?: typeof fetc
     if (!result.success) throw input.mutation ? uncertain() : failure('SERVICE_UNAVAILABLE', 'The service response does not match the API contract.', 'Check that the adapter and backend versions match, then retry the read.');
     return result.data;
   }
+  async function mutate(path: string, payload: unknown) {
+    try { return await request(path, chatMutationResultSchema, { payload, mutation: true }); }
+    catch (error) {
+      if (!(error instanceof ApiClientError) || !error.unknownOutcome) throw error;
+      // Identical replay verifies the input digest as well as reconciling a lost response.
+      return request(path, chatMutationResultSchema, { payload, mutation: true });
+    }
+  }
   return {
     request,
+    createDiagram: (input: unknown) => mutate('/chat/diagrams', chatCreateRequestSchema.parse(input)),
+    openChildDiagram: (input: unknown) => {
+      const payload = chatChildRequestSchema.parse(input);
+      return mutate('/chat/diagrams/' + payload.diagramId + '/children', payload);
+    },
+    editDiagram: (input: unknown) => {
+      const payload = chatEditRequestSchema.parse(input);
+      return mutate('/chat/diagrams/' + payload.diagramId + '/edits', { request: payload });
+    },
+    getOperationResult: async (requestId: string) => {
+      const id = uuidSchema.parse(requestId);
+      try { return await request('/chat/operations/' + id, chatOperationStatusSchema); }
+      catch { throw uncertain(); }
+    },
     listDiagrams: (input: unknown) => {
       const query = chatListInputSchema.parse(input);
       const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));

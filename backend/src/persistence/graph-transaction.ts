@@ -3,11 +3,13 @@ import type { DiagramRepositoryLike, MaybePromise } from './diagram-repository';
 import { graphRoot } from './diagram-repository';
 import { archiveCollections, archiveRecordsSchema, validateArchiveGraph, type ArchiveRecords, type ArchiveCollection, type ArchiveRow } from '../../../shared/src/index';
 import { archiveRowIdentity, normalizeArchiveRows } from './archive-repository';
+import { ChatRepository } from './chat-repository';
 
 export interface GraphTransactionContext {
   diagrams: DiagramRepositoryLike;
   adrs?: AdrRepositoryLike;
   rootDiagramId: string;
+  chat: ChatRepository;
 }
 export type CollectionTransactionContext = Omit<GraphTransactionContext, 'rootDiagramId'>;
 
@@ -15,7 +17,7 @@ export type CollectionTransactionContext = Omit<GraphTransactionContext, 'rootDi
 export class GraphTransaction {
   constructor(private readonly diagrams: DiagramRepositoryLike, private readonly adrs?: AdrRepositoryLike) {}
 
-  async readArchiveRows({ diagrams, adrs }: CollectionTransactionContext, diagramIds?: string[]): Promise<ArchiveRecords> {
+  async readArchiveRows({ diagrams, adrs }: Pick<CollectionTransactionContext, 'diagrams' | 'adrs'>, diagramIds?: string[]): Promise<ArchiveRecords> {
     return { ...await diagrams.readArchiveRows(diagramIds), ...await adrs?.readArchiveRows(diagramIds) ?? { adrs: [], adrComponentLinks: [], adrRelationshipLinks: [] } };
   }
   async readArchiveSnapshot(): Promise<ArchiveRecords> {
@@ -102,8 +104,9 @@ export class GraphTransaction {
     return this.diagrams.withCollectionTransaction(async (diagrams, transaction) => {
       const snapshot = this.adrs?.snapshotGraph?.();
       const adrs = transaction !== undefined && transaction !== diagrams ? this.adrs?.withTransaction?.(transaction) : this.adrs;
-      try { return await action({ diagrams, adrs }); }
-      catch (error) { if (snapshot !== undefined) this.adrs?.restoreGraphSnapshot?.(snapshot); throw error; }
+      const chat = new ChatRepository(this.diagrams, transaction), chatSnapshot = chat.snapshot();
+      try { return await action({ diagrams, adrs, chat }); }
+      catch (error) { chat.restore(chatSnapshot); if (snapshot !== undefined) this.adrs?.restoreGraphSnapshot?.(snapshot); throw error; }
     });
   }
 
@@ -115,8 +118,10 @@ export class GraphTransaction {
         const adrs = transaction === diagrams
           ? this.adrs
           : transaction !== undefined ? this.adrs?.withTransaction?.(transaction) : this.adrs;
-        try { return await action({ diagrams, adrs, rootDiagramId }); }
+        const chat = new ChatRepository(this.diagrams, transaction), chatSnapshot = chat.snapshot();
+        try { return await action({ diagrams, adrs, rootDiagramId, chat }); }
         catch (error) {
+          chat.restore(chatSnapshot);
           if (adrSnapshot !== undefined) this.adrs?.restoreGraphSnapshot?.(adrSnapshot, [...ids, ...(diagrams.transactionDiagramIds?.(rootDiagramId) ?? [])]);
           throw error;
         }

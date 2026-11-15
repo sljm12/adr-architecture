@@ -1,10 +1,12 @@
 # ADR Diagram
 
-## Local MCP discovery and inspection
+## Local MCP diagram tools
 
-Spec 015 phase 3 provides two read-only MCP tools: `list_diagrams` and
-`inspect_diagram`. They read backend saved state, including all three diagram
-levels and local ADR links. Save browser changes before inspecting them from chat.
+Spec 015 phase 4 provides `list_diagrams`, `inspect_diagram`, `create_diagram`,
+`open_child_diagram`, additive `edit_diagram` and `get_operation_result`. These
+operate on backend saved state at all three levels. Save browser changes before
+inspecting them from chat. Apply migration `0010_mcp_diagram_server.sql` before
+using creation or editing against PostgreSQL.
 
 Use Node.js 24, install root dependencies with `npm ci`, start the existing backend
 and PostgreSQL using the setup below, then run `npm run build:mcp`. Configure your
@@ -56,7 +58,25 @@ UUID; `INACTIVE_TARGET` requires restoring the diagram in the application.
 to initialize the protocol means checking the absolute executable/bundle paths,
 Node version and stderr; avoid launch wrappers that print banners to stdout.
 
-Creation, editing, recovery and export tools are delivered in subsequent phases.
+Create a Context with a request UUID, name and optional additive edits. Supply
+UUIDs for new elements, relationships and groups; omit positions for automatic
+placement. Open children using the inspected diagram UUID, owner UUID, saved
+state token and level (`container` or `component`). Populate a child through
+`edit_diagram`, supplying its saved token and a new request UUID. Container
+elements require Application/Datastore type, description and technology; internal
+Components require description and technology. Supporting occurrences use eligible
+source UUIDs from inspection and retain source-owned details.
+
+Requests support up to 100 edits and 1 MiB. Additions commit atomically. Saved and
+explicit positions remain protected unless `rearrange: true` is supplied. Retry an
+interrupted mutation with identical input and the same request UUID, or look up
+that UUID using `get_operation_result`. A committed retry returns the original
+result, even after later changes; inspect again for current state. Changed input
+under a committed UUID returns `REQUEST_ID_REUSED`. `STATE_CONFLICT` requires a new
+inspection and request UUID. Not-recorded status does not prove no request is in
+flight; backend unavailability leaves the outcome unknown.
+
+Updates, removals, recovery and export tools are delivered in subsequent phases.
 Mermaid omits layout and ADR text; interactive HTML ZIP export includes active
 descendants and ADRs. The read-only tools need no form elicitation capability.
 
@@ -154,7 +174,7 @@ unset DATABASE_URL
 ### Connect to an existing PostgreSQL database
 
 1. Back up the database and apply only pending migrations from `backend/drizzle/` in order,
-   through `0009_diagram_archive.sql`, using `psql -v ON_ERROR_STOP=1` or your migration tooling.
+   through `0010_mcp_diagram_server.sql`, using `psql -v ON_ERROR_STOP=1` or your migration tooling.
    Preserve previously applied migrations; do not replay them.
 2. Copy the external configuration:
 
@@ -231,6 +251,7 @@ psql "$DATABASE_URL" -f backend/drizzle/0006_container_component_types.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/drizzle/0007_c4_component_diagrams.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/drizzle/0008_diagram_deletion_revision.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/drizzle/0009_diagram_archive.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/drizzle/0010_mcp_diagram_server.sql
 ```
 
 Migration `0003_system_groups.sql` adds `system_groups` and normalized

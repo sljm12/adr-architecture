@@ -11,6 +11,13 @@ const emptyPage = { savedState: true, complete: true, nextCursor: null, items: [
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe('bounded MCP API client', () => {
+  it('reconciles a lost mutation response using the identical request UUID and payload', async () => {
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error('response lost')).mockResolvedValueOnce(json(success));
+    const client = createApiClient({ fetch: fetcher });
+    expect(await client.createDiagram({ requestId: id, name: 'Architecture' })).toEqual(success);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[0][1].body).toBe(fetcher.mock.calls[1][1].body);
+  });
   it('validates URL configuration without disclosing credentials', () => {
     expect(getApiBaseUrl({})).toBe('http://localhost:3000');
     expect(getApiBaseUrl({ ADR_DIAGRAM_API_URL: ' http://127.0.0.1:8080/api/ ' })).toBe('http://127.0.0.1:8080/api');

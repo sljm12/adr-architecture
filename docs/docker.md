@@ -56,7 +56,7 @@ then create, save, and reopen a diagram. API health does not check the database 
 
 Back up the database and apply **only pending** SQL files from `backend/drizzle/` in order using
 your existing migration process. The current application requires migrations through
-`0009_diagram_archive.sql`. Use `psql -v ON_ERROR_STOP=1` for each file. Record applied migrations
+`0010_mcp_diagram_server.sql`. Use `psql -v ON_ERROR_STOP=1` for each file. Record applied migrations
 outside the application; Docker does not infer their status or change the schema automatically.
 
 Copy `docker/.env.external.example` to `.env.docker.external` and set `DATABASE_URL` to the

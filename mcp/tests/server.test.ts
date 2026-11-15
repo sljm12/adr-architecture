@@ -17,7 +17,7 @@ describe('MCP server foundation', () => {
     const harness = await spawnStdioServer();
     try {
       expect(harness.client.getServerVersion()?.name).toBe('adr-diagram');
-      expect((await harness.client.listTools()).tools.map(tool => tool.name)).toEqual(['list_diagrams', 'inspect_diagram']);
+      expect((await harness.client.listTools()).tools.map(tool => tool.name).sort()).toEqual(['create_diagram', 'edit_diagram', 'get_operation_result', 'inspect_diagram', 'list_diagrams', 'open_child_diagram']);
       expect(harness.transport.messages.length).toBeGreaterThan(0);
     } finally { await harness.close(); }
   });

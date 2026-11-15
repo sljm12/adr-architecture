@@ -29,8 +29,8 @@ describe('spawned read-only MCP discovery', () => {
     try {
       const before = await new GraphTransaction(repository, adrs).readArchiveSnapshot();
       const tools = (await harness.client.listTools()).tools;
-      expect(tools.map(tool => tool.name)).toEqual(['list_diagrams', 'inspect_diagram']);
-      for (const tool of tools) {
+      expect(tools.map(tool => tool.name).sort()).toEqual(['create_diagram', 'open_child_diagram', 'edit_diagram', 'get_operation_result', 'list_diagrams', 'inspect_diagram'].sort());
+      for (const tool of tools.filter(tool => ['list_diagrams', 'inspect_diagram', 'get_operation_result'].includes(tool.name))) {
         expect(tool.annotations?.readOnlyHint).toBe(true);
         expect(tool.inputSchema.additionalProperties).toBe(false);
         expect(tool.outputSchema).toBeDefined();

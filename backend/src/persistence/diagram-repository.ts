@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { DiagramDocument, ComponentScope, DiagramKind, DeletionError } from '../../../shared/src/index';
 import { assertDiagramInvariants, diagramDocumentSchema, getDiagramName, getDiagramOwnerId, getComponentScope } from '../../../shared/src/index';
 import { ApiConflictError } from '../api/errors';
+import { purgeChatCheckpoints } from './chat-repository';
 import * as schema from './schema';
 import { archiveTimestamp, archiveGeometry, sortArchiveRows, readArchiveTable, upsertArchiveTable, removeArchiveTable, archiveRowIdentity, archiveFields, normalizeArchiveRows, type DiagramArchiveCollection } from './archive-repository';
 import { canonicalArchiveScalar, ARCHIVE_MAX_REVISION, type ArchiveRecords, type ArchiveDiagram } from '../../../shared/src/index';
@@ -247,6 +248,7 @@ export class DiagramRepository implements DiagramRepositoryLike {
     );
   }
   purge(diagramIds: string[]) {
+    purgeChatCheckpoints(this, diagramIds);
     for (const id of diagramIds) { const d = this.documents.get(id); for (const g of d?.groups ?? []) for (const c of g.memberComponentIds) this.membershipTimes.delete(`${g.id}/${c}`); this.documents.delete(id); this.provenance.delete(id); this.revisions.delete(id); }
   }
 

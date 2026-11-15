@@ -4,6 +4,7 @@ import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/proto
 import { z } from 'zod';
 import {
   chatToolInputSchemas, chatFailureResultSchema, chatListResultSchema, chatInspectionResultSchema, CHAT_MAX_INPUT_BYTES, CHAT_MAX_RESULT_BYTES,
+  chatMutationResultSchema, chatOperationStatusSchema,
 } from '../../shared/src/index.js';
 import { ApiClientError, createApiClient } from './api-client.js';
 
@@ -20,6 +21,10 @@ const limits = 'Works on backend saved state. Limits: 1 MiB input, 100 edits, 50
 export function createServer(options: { tools?: ToolDefinition[] } = {}) {
   const api = createApiClient();
   const tools: ToolDefinition[] = options.tools ?? [
+    { name: 'create_diagram', description: 'Create and populate a saved System Context atomically. Supply a stable request UUID and artifact UUIDs. Additive operations only; omitted positions use automatic placement.', outputSchema: chatMutationResultSchema, handler: input => api.createDiagram(input) },
+    { name: 'open_child_diagram', description: 'Open or create the canonical Container or Component child of an inspected owner, using its saved state token. A recoverable child must be restored. Retry identical input with the same request UUID.', outputSchema: chatMutationResultSchema, handler: input => api.openChildDiagram(input) },
+    { name: 'edit_diagram', description: 'Atomically add elements, eligible supporting occurrences, relationships and Context groups to saved state. This phase supports additions only. Internal Container/Component elements require description and technology. Supply the inspected token and stable request UUID; retry identical input after uncertainty.', outputSchema: chatMutationResultSchema, handler: input => api.editDiagram(input) },
+    { name: 'get_operation_result', description: 'Look up the durable committed result of a request UUID after an interrupted response. Not-recorded permits an identical retry with the original UUID and does not prove no operation is in flight.', outputSchema: chatOperationStatusSchema, handler: input => api.getOperationResult(chatToolInputSchemas.get_operation_result.parse(input).requestId) },
     { name: 'list_diagrams', description: 'List active saved diagrams by optional case-insensitive name substring. Follow nextCursor until complete. Levels: system-context, container, component. No browser drafts. Errors include a remedy; restart without a cursor after CURSOR_STALE.', outputSchema: chatListResultSchema, handler: input => api.listDiagrams(input) },
     { name: 'inspect_diagram', description: 'Inspect a saved UUID and follow all nextCursor pages for complete components, relationships, groups, local ADR links, sources and children. First page includes layout, owner scope and permitted operations. Context types: person/software-system; Container: application/datastore; Component: internal component. Supporting fields belong to source owners. Mermaid omits ADR text/layout; interactive HTML ZIP includes descendants and ADRs; export tools arrive in a later phase.', outputSchema: chatInspectionResultSchema, handler: input => api.inspectDiagram(input) },
   ];
@@ -32,10 +37,13 @@ export function createServer(options: { tools?: ToolDefinition[] } = {}) {
     let outputSchema: z.ZodTypeAny = tool.outputSchema;
     // SDK v1 discovery needs an object; retain full refinements in the result validator.
     while (outputSchema instanceof z.ZodEffects) outputSchema = outputSchema.innerType();
+    if (outputSchema instanceof z.ZodDiscriminatedUnion) {
+      outputSchema = z.object(Object.assign({}, ...outputSchema.options.map((option: z.AnyZodObject) => option.partial().shape)));
+    }
     if (!(outputSchema instanceof z.ZodObject)) throw new Error('Tool output schemas must describe objects.');
     // SDK clients validate structured errors too; full success/failure validators still run below.
     outputSchema = outputSchema.partial().merge(chatFailureResultSchema.partial()).extend({
-      status: z.enum(['succeeded', 'canceled', 'failed', 'unknown']).optional(),
+      status: z.enum(['succeeded', 'canceled', 'failed', 'unknown', 'committed', 'not-recorded']).optional(),
     }).strict();
     const config = {
       description: tool.description + ' ' + limits,
