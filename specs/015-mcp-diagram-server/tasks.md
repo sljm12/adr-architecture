@@ -138,32 +138,53 @@ Validation used Node.js **24.22.3**. The focused feature/PostgreSQL/MCP/browser-
 
 ### Tests
 
-- [ ] T047 [P] [US4] Add export contracts in `mcp/tests/export.test.ts` for Mermaid parity, hierarchy ZIP entry/membership and local ADRs, saved-only scope, empty/unsupported/broken-reference errors, source/render/ZIP limits and no partial success.
-- [ ] T048 [P] [US4] Add offline acceptance cases in `e2e/tests/mcp-export.spec.ts` using existing `e2e/tests/html-package-fixtures.ts` and package navigation/portability patterns; verify exact active descendants at all entry levels, no ancestor/sibling/trashed destinations, relocated files, escaped Unicode/markup and working ADR/diagram links with network blocked.
+- [X] T047 [P] [US4] Add export contracts in `mcp/tests/export.test.ts` for Mermaid parity, hierarchy ZIP entry/membership and local ADRs, saved-only scope, empty/unsupported/broken-reference errors, source/render/ZIP limits and no partial success.
+- [X] T048 [P] [US4] Add offline acceptance cases in `e2e/tests/mcp-export.spec.ts` using existing `e2e/tests/html-package-fixtures.ts` and package navigation/portability patterns; verify exact active descendants at all entry levels, no ancestor/sibling/trashed destinations, relocated files, escaped Unicode/markup and working ADR/diagram links with network blocked.
 
 ### Implementation and integration
 
-- [ ] T049 [US4] Add bounded saved Mermaid and aggregate HTML-source retrieval to `mcp/src/api-client.ts` using existing backend export endpoints, validating source/capture identity and the separate 32 MiB source limit; retain specific existing export failures and never read/save browser drafts.
-- [ ] T050 [US4] Implement export assembly in `mcp/src/export.ts` using existing Mermaid output, `shared/src/export/html-package.ts` aggregate builder with `overrides: {}` and installed JSZip Node buffers; enforce rendered-byte/ZIP limits and all-member validation without reusing the CLI's single-diagram package scope or adding a renderer.
-- [ ] T051 [US4] Implement safe host delivery in `mcp/src/export.ts`: validate configured absolute `ADR_DIAGRAM_EXPORT_DIR`, contain sanitized random-suffixed filenames, create exclusively, verify completed bytes/SHA-256, return usable file metadata and clean only this invocation's incomplete output on error; never overwrite user files or report inaccessible remote/container paths as delivered.
-- [ ] T052 [US4] Register `export_diagram` in `mcp/src/server.ts` with source/file results, suggested filename/MIME, saved-state/entry-scope/format limitations and explicit delivery failure handling; require the configured same-filesystem client arrangement for ZIP delivery and return Mermaid source inline.
-- [ ] T053 [US4] Add actual filesystem/delivery tests in `mcp/tests/export-delivery.test.ts` for client-readable bytes/hash, no overwrite/path escape, invalid/unwritable output directory, interrupted write cleanup, unsupported client arrangement and no completed-export claim on failure; exercise the production bundle rather than only mocks.
-- [ ] T054 [US4] Complete `README.md`, `docs/docker.md` and `specs/015-mcp-diagram-server/quickstart.md` with manual migration/upgrade, absolute local client configuration, list-inspect-create-edit-recover-export examples, consent/saved-state/retry/limit/connection guidance and verified host file delivery; ignore the configured example `.local-exports/` directory in `.gitignore` without adding a Docker/MCP listener.
+- [X] T049 [US4] Add bounded saved Mermaid and aggregate HTML-source retrieval to `mcp/src/api-client.ts` using existing backend export endpoints, validating source/capture identity and the separate 32 MiB source limit; retain specific existing export failures and never read/save browser drafts.
+- [X] T050 [US4] Implement export assembly in `mcp/src/export.ts` using existing Mermaid output, `shared/src/export/html-package.ts` aggregate builder with `overrides: {}` and installed JSZip Node buffers; enforce rendered-byte/ZIP limits and all-member validation without reusing the CLI's single-diagram package scope or adding a renderer.
+- [X] T051 [US4] Implement safe host delivery in `mcp/src/export.ts`: validate configured absolute `ADR_DIAGRAM_EXPORT_DIR`, contain sanitized random-suffixed filenames, create exclusively, verify completed bytes/SHA-256, return usable file metadata and clean only this invocation's incomplete output on error; never overwrite user files or report inaccessible remote/container paths as delivered.
+- [X] T052 [US4] Register `export_diagram` in `mcp/src/server.ts` with source/file results, suggested filename/MIME, saved-state/entry-scope/format limitations and explicit delivery failure handling; require the configured same-filesystem client arrangement for ZIP delivery and return Mermaid source inline.
+- [X] T053 [US4] Add actual filesystem/delivery tests in `mcp/tests/export-delivery.test.ts` for client-readable bytes/hash, no overwrite/path escape, invalid/unwritable output directory, interrupted write cleanup, unsupported client arrangement and no completed-export claim on failure; exercise the production bundle rather than only mocks.
+- [X] T054 [US4] Complete `README.md`, `docs/docker.md` and `specs/015-mcp-diagram-server/quickstart.md` with manual migration/upgrade, absolute local client configuration, list-inspect-create-edit-recover-export examples, consent/saved-state/retry/limit/connection guidance and verified host file delivery; ignore the configured example `.local-exports/` directory in `.gitignore` without adding a Docker/MCP listener.
 
 **Checkpoint**: Both formats match existing saved export semantics; final acceptance still requires the connected human client to read/attach the actual local file.
+
+**Phase 6 validation (2026-11-16)**: T047–T054 complete. Production stdio tests
+verify inline saved Mermaid, UTF-8 filenames, exact active hierarchy ZIP scope,
+local ADRs, byte limits, verified actual file bytes/hash, exclusive contained names,
+unavailable delivery and partial-write cleanup. The Node 24 offline browser test
+passed at every entry level, including relocated packages, escaped Unicode/markup,
+keyboard ADR links and exclusion of an actual unsaved browser draft. ZIP delivery
+requires the explicit shared-filesystem setting documented in README/quickstart.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
 **Goal**: Prove full-contract coverage and record actual implementation acceptance evidence without expanding product scope.
 
-- [ ] T055 [P] Extend `mcp/tests/discovery.test.ts` and `backend/tests/contract/openapi.test.ts` to cover all ten tool names/schemas/metadata, the nineteen HTTP operations in `specs/015-mcp-diagram-server/contracts/backend.openapi.json`, strict shared-schema agreement, limits, mutation hints and approval exclusion; update contracts only for justified final implementation details.
+- [X] T055 [P] Extend `mcp/tests/discovery.test.ts` and `backend/tests/contract/openapi.test.ts` to cover all ten tool names/schemas/metadata, the nineteen HTTP operations in `specs/015-mcp-diagram-server/contracts/backend.openapi.json`, strict shared-schema agreement, limits, mutation hints and approval exclusion; update contracts only for justified final implementation details.
 - [ ] T056 [P] Execute the complete connected-client scenarios from `specs/015-mcp-diagram-server/quickstart.md` in one real local coding agent and record its name/version/OS/configuration in `specs/015-mcp-diagram-server/validation.md`; capture discovery, actual human approval/cancel, keyboard-accessible feedback, server restart/recovery and client-read/attached ZIP bytes. Record unsupported/missing capabilities as failed or unavailable, not passed.
-- [ ] T057 Add an explicitly invoked spec-sized workload in `mcp/tests/performance.test.ts` using 100 active diagrams and selected 100-element/200-relationship fixtures; verify completed persistence/results/bytes, measure list/inspection paging, edits and both exports including real backend work, and record sample counts, p95, cold/warm environment and failures against 3-second/30-second targets in `specs/015-mcp-diagram-server/validation.md`.
-- [ ] T058 Run focused feature suites followed by `npm run lint`, `npm run build` and `npm test`; smoke-test `mcp/build/main.mjs` as a spawned client executable and record exact outcomes in `specs/015-mcp-diagram-server/validation.md`, fixing introduced failures without unrelated refactoring.
+- [X] T057 Add an explicitly invoked spec-sized workload in `mcp/tests/performance.test.ts` using 100 active diagrams and selected 100-element/200-relationship fixtures; verify completed persistence/results/bytes, measure list/inspection paging, edits and both exports including real backend work, and record sample counts, p95, cold/warm environment and failures against 3-second/30-second targets in `specs/015-mcp-diagram-server/validation.md`.
+- [X] T058 Run focused feature suites followed by `npm run lint`, `npm run build` and `npm test`; smoke-test `mcp/build/main.mjs` as a spawned client executable and record exact outcomes in `specs/015-mcp-diagram-server/validation.md`, fixing introduced failures without unrelated refactoring.
 - [ ] T059 Run the real PostgreSQL persistence/concurrency/migration suites with `RUN_POSTGRES_TESTS=1` and a disposable `DATABASE_URL`, then `npm run test:e2e` for saved-editor/offline exports; record executed, skipped and unavailable checks in `specs/015-mcp-diagram-server/validation.md`, never counting skipped opt-in tests as evidence.
-- [ ] T060 Reconcile all FR-001–FR-022 and SC-001–SC-008 with the evidence in `specs/015-mcp-diagram-server/validation.md`, including the ten-minute authoring workflow excluding model/install time; update final `specs/015-mcp-diagram-server/quickstart.md` and `plan.md` status, recheck constitution gates and keep `.specify/feature.json` pointing to spec 015. Leave incomplete acceptance checks explicitly open.
+- [X] T060 Reconcile all FR-001–FR-022 and SC-001–SC-008 with the evidence in `specs/015-mcp-diagram-server/validation.md`, including the ten-minute authoring workflow excluding model/install time; update final `specs/015-mcp-diagram-server/quickstart.md` and `plan.md` status, recheck constitution gates and keep `.specify/feature.json` pointing to spec 015. Leave incomplete acceptance checks explicitly open.
 
 **Checkpoint**: Feature completion requires passing evidence for every required acceptance surface. No accounts, hosted chatbot transport, new formats, ADR authoring, general history or unrelated refactors.
+
+**Phase 7 status (2026-11-16)**: T055, T057, T058 and T060 complete. All ten tool
+schemas and nineteen HTTP operations are covered. Lint/build pass; final Node 24
+Vitest run passed 1,063 tests with 239 opt-in skips. The real PostgreSQL workload
+completed 20 samples for all thirteen operation/level groups with zero errors and
+all p95 targets met; raw samples are in `performance.json`. T056 remains open for
+actual human/client approval, attachment and timed workflow acceptance. T059
+remains open because the full browser run reported 116 passed and seven failures.
+The broad PostgreSQL run reported 314 passed, one existing deletion-scale timeout
+and one separately gated archive-scale skip; all chat persistence suites passed.
+All 18 chat-specific PostgreSQL tests also passed on Node 24 with zero skipped.
+Exact database outcomes, failures and requirement/constitution reconciliation are
+recorded in `validation.md`; no failed or unavailable acceptance is marked passed.
 
 ## Dependencies and execution order
 

@@ -8,6 +8,8 @@ import { completeAdrPayload } from '../../backend/tests/fixtures';
 import { GraphTransaction } from '../../backend/src/persistence/graph-transaction';
 import { chatListResultSchema, chatInspectionResultSchema } from '../../shared/src/index';
 import { spawnStdioServer } from './stdio-harness';
+import { chatToolInputSchemas } from '../../shared/src/index';
+import { zodToJsonSchema } from 'zod-to-json-schema';
 
 beforeAll(buildStdioServer);
 
@@ -27,7 +29,17 @@ describe('spawned read-only MCP discovery', () => {
     try {
       const before = await new GraphTransaction(repository, adrs).readArchiveSnapshot();
       const tools = (await harness.client.listTools()).tools;
-      expect(tools.map(tool => tool.name).sort()).toEqual(['create_diagram', 'open_child_diagram', 'edit_diagram', 'preview_diagram_edit', 'inspect_diagram_recovery', 'recover_diagram', 'get_operation_result', 'list_diagrams', 'inspect_diagram'].sort());
+      expect(tools.map(tool => tool.name).sort()).toEqual(Object.keys(chatToolInputSchemas).sort());
+      const readOnly = ['list_diagrams', 'inspect_diagram', 'preview_diagram_edit', 'inspect_diagram_recovery', 'get_operation_result'];
+      for (const tool of tools) {
+        const expected = zodToJsonSchema(chatToolInputSchemas[tool.name as keyof typeof chatToolInputSchemas], { target: 'jsonSchema7', pipeStrategy: 'input' });
+        expect(tool.inputSchema).toEqual(expected);
+        expect(tool.annotations).toMatchObject({ readOnlyHint: readOnly.includes(tool.name), destructiveHint: ['create_diagram', 'open_child_diagram', 'edit_diagram', 'recover_diagram'].includes(tool.name), openWorldHint: false });
+        expect(tool.outputSchema).toBeDefined();
+        expect(JSON.stringify(tool.inputSchema)).not.toMatch(/"(?:approval|confirmed|accepted|impactToken)"/);
+        for (const limit of ['1 MiB', '100 edits', '100 inspection', '8 MiB', '32 MiB', '16 MiB']) expect(tool.description).toContain(limit);
+      }
+      expect(tools.find(t => t.name === 'export_diagram')!.description).toContain('shared-local-filesystem');
       for (const tool of tools.filter(tool => ['list_diagrams', 'inspect_diagram', 'get_operation_result'].includes(tool.name))) {
         expect(tool.annotations?.readOnlyHint).toBe(true);
         expect(tool.inputSchema.additionalProperties).toBe(false);

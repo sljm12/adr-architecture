@@ -150,6 +150,14 @@ export const chatOperationStatusSchema = z.discriminatedUnion('status', [
   z.object({ requestId: uuid, status: z.literal('not-recorded'), remedy: token }).strict(),
 ]);
 export const chatFailureResultSchema = chatErrorSchema.extend({ status: z.enum(['failed', 'unknown']) });
+const exportMetadata = {
+  status: z.literal('succeeded'), diagramId: uuid, savedState: z.literal(true), capturedAt: z.string().datetime(),
+  filename: token, bytes: z.number().int().positive(), sha256: z.string().regex(/^[a-f0-9]{64}$/), summary: token,
+};
+export const chatExportResultSchema = z.discriminatedUnion('format', [
+  z.object({ ...exportMetadata, format: z.literal('mermaid'), mimeType: z.literal('text/vnd.mermaid'), source: token }).strict(),
+  z.object({ ...exportMetadata, format: z.literal('html-zip'), mimeType: z.literal('application/zip'), hostPath: token, fileUri: z.string().url() }).strict(),
+]);
 export const chatResultSchema = z.union([
-  chatMutationResultSchema, z.object({ status: z.literal('canceled'), summary: z.string() }).strict(), chatFailureResultSchema,
+  chatMutationResultSchema, chatExportResultSchema, z.object({ status: z.literal('canceled'), summary: z.string() }).strict(), chatFailureResultSchema,
 ]);

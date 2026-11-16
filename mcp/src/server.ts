@@ -5,9 +5,10 @@ import { z } from 'zod';
 import {
   chatToolInputSchemas, chatFailureResultSchema, chatListResultSchema, chatInspectionResultSchema, CHAT_MAX_INPUT_BYTES, CHAT_MAX_RESULT_BYTES,
   chatMutationResultSchema, chatOperationStatusSchema,
-  chatImpactSchema, chatRecoveryInspectionSchema,
+  chatImpactSchema, chatRecoveryInspectionSchema, chatExportResultSchema,
 } from '../../shared/src/index.js';
 import { ApiClientError, createApiClient } from './api-client.js';
+import { exportDiagram } from './export.js';
 
 export interface ToolDefinition {
   name: keyof typeof chatToolInputSchemas;
@@ -48,7 +49,8 @@ export function createServer(options: { tools?: ToolDefinition[] } = {}) {
     { name: 'recover_diagram', description: 'Recover only the selected diagram’s checkpoint with original identities after exact-impact human form approval. Newer saved work or current dependencies block recovery. Successful recovery consumes the checkpoint; identical committed retries require no second approval.', outputSchema: chatMutationResultSchema, handler: (input, context) => confirmed(input, context, true) },
     { name: 'get_operation_result', description: 'Look up the durable committed result of a request UUID after an interrupted response. Not-recorded permits an identical retry with the original UUID and does not prove no operation is in flight.', outputSchema: chatOperationStatusSchema, handler: input => api.getOperationResult(chatToolInputSchemas.get_operation_result.parse(input).requestId) },
     { name: 'list_diagrams', description: 'List active saved diagrams by optional case-insensitive name substring. Follow nextCursor until complete. Levels: system-context, container, component. No browser drafts. Errors include a remedy; restart without a cursor after CURSOR_STALE.', outputSchema: chatListResultSchema, handler: input => api.listDiagrams(input) },
-    { name: 'inspect_diagram', description: 'Inspect a saved UUID and follow all nextCursor pages for complete components, relationships, groups, local ADR links, sources and children. First page includes layout, owner scope and permitted operations. Context types: person/software-system; Container: application/datastore; Component: internal component. Supporting fields belong to source owners. Mermaid omits ADR text/layout; interactive HTML ZIP includes descendants and ADRs; export tools arrive in a later phase.', outputSchema: chatInspectionResultSchema, handler: input => api.inspectDiagram(input) },
+    { name: 'inspect_diagram', description: 'Inspect a saved UUID and follow all nextCursor pages for complete components, relationships, groups, local ADR links, sources and children. First page includes layout, owner scope and permitted operations. Context types: person/software-system; Container: application/datastore; Component: internal component. Supporting fields belong to source owners. Mermaid omits ADR text/layout; interactive HTML ZIP includes descendants and ADRs.', outputSchema: chatInspectionResultSchema, handler: input => api.inspectDiagram(input) },
+    { name: 'export_diagram', description: 'Export saved state as mermaid (inline single-diagram source; no layout or ADR text) or html-zip (selected entry plus exactly active descendants and local ADRs; no ancestors, siblings, trash or browser drafts). HTML ZIP requires absolute ADR_DIAGRAM_EXPORT_DIR and ADR_DIAGRAM_EXPORT_ACCESS=shared-local-filesystem on the client host. Missing/inaccessible delivery returns an error. Read or attach the verified host file for the user. Rendered HTML is limited to 32 MiB.', outputSchema: chatExportResultSchema, handler: input => exportDiagram(input, api) },
   ];
   const handlers = new Map<string, (input: unknown, extra: RequestHandlerExtra<ServerRequest, ServerNotification>) => Promise<CallToolResult>>();
   // Discovery stays truthful until story handlers are supplied.
@@ -59,7 +61,11 @@ export function createServer(options: { tools?: ToolDefinition[] } = {}) {
     // SDK v1 discovery needs an object; retain full refinements in the result validator.
     while (outputSchema instanceof z.ZodEffects) outputSchema = outputSchema.innerType();
     if (outputSchema instanceof z.ZodDiscriminatedUnion) {
-      outputSchema = z.object(Object.assign({}, ...outputSchema.options.map((option: z.AnyZodObject) => option.partial().shape)));
+      const fields: z.ZodRawShape = {};
+      for (const option of outputSchema.options as z.AnyZodObject[]) for (const [key, value] of Object.entries(option.shape) as [string, z.ZodTypeAny][]) {
+        fields[key] = fields[key] ? z.union([fields[key], value]) : value;
+      }
+      outputSchema = z.object(fields).partial();
     }
     if (!(outputSchema instanceof z.ZodObject)) throw new Error('Tool output schemas must describe objects.');
     // SDK clients validate structured errors too; full success/failure validators still run below.
@@ -70,7 +76,7 @@ export function createServer(options: { tools?: ToolDefinition[] } = {}) {
       description: tool.description + ' ' + limits,
       inputSchema,
       outputSchema,
-      annotations: { readOnlyHint: reads.has(tool.name), destructiveHint: !reads.has(tool.name), openWorldHint: false },
+      annotations: { readOnlyHint: reads.has(tool.name), destructiveHint: mutations.has(tool.name), idempotentHint: tool.name !== 'export_diagram', openWorldHint: false },
     };
     const handler = async (input: unknown, extra: RequestHandlerExtra<ServerRequest, ServerNotification>): Promise<CallToolResult> => {
       try {

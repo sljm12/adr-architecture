@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   chatErrorSchema, htmlExportSourceSchema, chatListInputSchema, chatInspectInputSchema, chatListResultSchema, chatInspectionResultSchema, CHAT_MAX_INPUT_BYTES,
   CHAT_MAX_RESULT_BYTES, CHAT_MAX_HTML_SOURCE_BYTES, type ChatError,
@@ -54,6 +54,31 @@ async function readBounded(response: Response, limit: number): Promise<string> {
 export function createApiClient(options: { baseUrl?: string; fetch?: typeof fetch } = {}) {
   const baseUrl = getApiBaseUrl({ ADR_DIAGRAM_API_URL: options.baseUrl ?? getApiBaseUrl() });
   const fetcher = options.fetch ?? globalThis.fetch;
+  async function readExport(path: string, limit: number) {
+    let response: Response;
+    try { response = await fetcher(baseUrl + path, { headers: { accept: 'application/json, text/vnd.mermaid' }, signal: AbortSignal.timeout(30_000) }); }
+    catch { throw failure('SERVICE_UNAVAILABLE', 'Could not reach the ADR Diagram service.', 'Check ADR_DIAGRAM_API_URL and start the backend service.'); }
+    let body: string;
+    try { body = await readBounded(response, response.ok ? limit : CHAT_MAX_RESULT_BYTES); }
+    catch (error) {
+      if (error instanceof ApiClientError) throw error;
+      throw failure('SERVICE_UNAVAILABLE', 'The export response was interrupted.', 'Retry the saved export.');
+    }
+    if (!response.ok) {
+      const errorSchema = z.object({ message: z.string(), code: z.string().optional(), remedy: z.string().optional(), fields: z.record(z.string()).optional(), field: z.string().optional(), artifactId: z.string().nullable().optional() });
+      let data: unknown;
+      try { data = JSON.parse(body); } catch { /* handled below without exposing raw bodies */ }
+      const parsed = errorSchema.safeParse(data);
+      if (parsed.success && response.status < 500) {
+        const error = parsed.data;
+        throw new ApiClientError({ code: error.code ?? (response.status === 404 ? 'NOT_FOUND' : 'MERMAID_EXPORT_VALIDATION_FAILED'), message: error.message,
+          remedy: error.remedy ?? 'Correct the saved diagram fields in the editor and retry the export.',
+          ...(error.fields ? { fields: error.fields } : error.field ? { fields: { [error.artifactId ? `${error.artifactId}.${error.field}` : error.field]: error.message } } : {}) });
+      }
+      throw failure('SERVICE_UNAVAILABLE', 'The service could not export the saved diagram.', 'Check the backend and retry the export.');
+    }
+    return { body, response };
+  }
   async function request<T>(path: string, schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: { payload?: unknown; mutation?: boolean } = {}, maxBytes = CHAT_MAX_RESULT_BYTES): Promise<T> {
     if (!path.startsWith('/') || path.startsWith('//')) throw failure('INVALID_INPUT', 'Expected an API-relative path.', 'Use a configured API endpoint.');
     let body: string | undefined;
@@ -125,5 +150,29 @@ export function createApiClient(options: { baseUrl?: string; fetch?: typeof fetc
       return request('/chat/diagrams/' + query.diagramId + (query.cursor ? '?cursor=' + encodeURIComponent(query.cursor) : ''), chatInspectionResultSchema);
     },
     getHtmlSource: (path: string) => request(path, htmlExportSourceSchema, {}, CHAT_MAX_HTML_SOURCE_BYTES),
+    getSavedHtmlSource: async (diagramId: string) => {
+      const id = uuidSchema.parse(diagramId);
+      const { body } = await readExport('/diagrams/' + id + '/export/html-source', CHAT_MAX_HTML_SOURCE_BYTES);
+      let data: unknown;
+      try { data = JSON.parse(body); } catch { throw failure('HTML_EXPORT_VALIDATION_FAILED', 'The HTML source is not valid JSON.', 'Check that the backend and adapter versions match.'); }
+      const parsed = htmlExportSourceSchema.safeParse(data);
+      if (!parsed.success || parsed.data.entryDiagramId !== id || parsed.data.diagrams[0]?.diagram.id !== id)
+        throw failure('HTML_EXPORT_VALIDATION_FAILED', 'The saved HTML capture does not match the selected diagram or source contract.', 'Inspect the selected diagram and check the backend version.');
+      return parsed.data;
+    },
+    getMermaid: async (diagramId: string) => {
+      const id = uuidSchema.parse(diagramId);
+      const { body, response } = await readExport('/diagrams/' + id + '/export/mermaid', CHAT_MAX_RESULT_BYTES);
+      if (!response.headers.get('content-type')?.startsWith('text/vnd.mermaid') || !body.trim())
+        throw failure('MERMAID_EXPORT_VALIDATION_FAILED', 'The service did not return usable Mermaid source.', 'Check that the backend and adapter versions match.');
+      const disposition = response.headers.get('content-disposition');
+      const encodedFilename = disposition?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+      let filename = disposition?.match(/filename="([^"]+)"/)?.[1] ?? 'architecture-diagram.mmd';
+      if (encodedFilename) {
+        try { filename = decodeURIComponent(encodedFilename); }
+        catch { throw failure('MERMAID_EXPORT_VALIDATION_FAILED', 'The export filename is invalid.', 'Check that the backend and adapter versions match.'); }
+      }
+      return { source: body, filename, capturedAt: new Date().toISOString() };
+    },
   };
 }

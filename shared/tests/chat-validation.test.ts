@@ -3,7 +3,7 @@ import {
   chatCommandSchema, chatEditSchema, chatResultSchema, chatToolInputSchemas,
   chatCreateRequestSchema, chatChildRequestSchema, chatEditRequestSchema, chatEditCommitSchema,
   chatRecoveryRequestSchema, chatRecoveryCommitSchema, chatListResultSchema, chatOperationStatusSchema,
-  validateChatEditsForLevel, diagramDocumentSchema,
+  validateChatEditsForLevel, diagramDocumentSchema, chatExportResultSchema,
 } from '../src/index';
 import { readFileSync } from 'node:fs';
 import { generalParentFixture } from './container-fixtures';
@@ -11,6 +11,16 @@ import { generalParentFixture } from './container-fixtures';
 const id = '123e4567-e89b-42d3-a456-426614174000';
 
 describe('chat command contracts', () => {
+  it('requires actual format-specific export content and rejects mixed or incomplete delivery', () => {
+    const metadata = { status: 'succeeded', diagramId: id, savedState: true, capturedAt: '2026-11-16T00:00:00.000Z', filename: 'diagram.mmd', bytes: 10, sha256: 'a'.repeat(64), summary: 'Saved export' };
+    const mermaid = { ...metadata, format: 'mermaid', mimeType: 'text/vnd.mermaid', source: 'flowchart TD' };
+    expect(chatResultSchema.parse(mermaid)).toEqual(mermaid);
+    expect(chatExportResultSchema.safeParse({ ...mermaid, source: undefined }).success).toBe(false);
+    expect(chatExportResultSchema.safeParse({ ...mermaid, hostPath: '/tmp/pretend.zip' }).success).toBe(false);
+    const zip = { ...metadata, format: 'html-zip', filename: 'diagram.zip', mimeType: 'application/zip', hostPath: '/tmp/diagram.zip', fileUri: 'file:///tmp/diagram.zip' };
+    expect(chatExportResultSchema.parse(zip)).toEqual(zip);
+    for (const change of [{ hostPath: undefined }, { fileUri: 'not a URI' }, { bytes: 0 }, { sha256: 'unverified' }, { savedState: false }]) expect(chatExportResultSchema.safeParse({ ...zip, ...change }).success).toBe(false);
+  });
   it('accepts strict command inputs but excludes server approval fields', () => {
     expect(chatCommandSchema.safeParse({ command: 'inspect_diagram', diagramId: id }).success).toBe(true);
     expect(chatCommandSchema.safeParse({ command: 'edit_diagram', requestId: id, diagramId: id, expectedStateToken: 'abc', edits: [], confirmed: true }).success).toBe(false);

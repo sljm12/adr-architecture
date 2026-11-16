@@ -3,7 +3,8 @@
 Use Linux containers with Docker Engine/Desktop (or a compatible engine) and Docker Compose
 v2.20 or later. Commands use the standalone `docker-compose` executable; Docker CLI plugin
 users can substitute `docker compose`. Run commands from the repository root. Node.js is not
-required on the host. Both setups build the same production images: static Vite assets served
+required on the host for the browser application. The optional local MCP adapter requires
+Node.js 24 on the coding-agent host. Both setups build the same production images: static Vite assets served
 by unprivileged Nginx, and a Node.js 24 API.
 
 | Setup | Compose file | Runtime configuration |
@@ -27,7 +28,7 @@ docker-compose --env-file .env.docker config --quiet
 docker-compose --env-file .env.docker up -d --wait db
 ```
 
-**On a new, empty database only**, manually apply all nine migrations in lexical order. The
+**On a new, empty database only**, manually apply all ten migrations in lexical order. The
 following command works from PowerShell and POSIX shells; the loop runs inside the container.
 `ON_ERROR_STOP` and `sh -e` stop on the first failure. SQL files are mounted read-only at
 `/migrations`; they are never run by PostgreSQL initialization or application startup.
@@ -82,6 +83,37 @@ docker-compose --env-file .env.docker.external -f compose.external-db.yaml ps
 
 Verify <http://127.0.0.1:8080/api/diagrams> and save/reopen a diagram as above. This configuration
 starts only `frontend` and `api`; it creates no PostgreSQL service or database volume.
+
+## Optional local coding-agent connection
+
+For an installation already through 0009, back up first and apply only 0010:
+
+```sh
+docker-compose --env-file .env.docker exec -T db sh -ec 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /migrations/0010_mcp_diagram_server.sql'
+```
+
+Migration 0010 adds durable chat request results and one recovery checkpoint per diagram.
+It preserves artifact identities. Rebuild the API image after applying pending migrations.
+For an external database, apply the same SQL through your existing database tooling.
+
+Keep the adapter on the coding-agent host. From the checkout, run `npm ci` and
+`npm run build:mcp` using Node.js 24. Configure an absolute Node executable and
+absolute `mcp/build/main.mjs` argument as shown in [README](../README.md#local-mcp-diagram-tools).
+Set `ADR_DIAGRAM_API_URL=http://127.0.0.1:8080/api` (adapt `WEB_PORT`), create an
+absolute host export directory, and set `ADR_DIAGRAM_EXPORT_DIR` to that directory.
+Set `ADR_DIAGRAM_EXPORT_ACCESS=shared-local-filesystem` only when client and user
+can read it. No MCP container, network listener, extra published port or database
+credentials are needed in the agent configuration.
+
+Discover tools, list/inspect saved diagrams and use request UUIDs plus inspected
+tokens for edits. Destructive edits/recovery require negotiated human form
+elicitation. Reconcile interrupted mutations using the original request UUID.
+Export Mermaid inline or HTML ZIP to the host directory, then have the agent
+read/attach the actual file. Container-internal paths alone do not deliver a file.
+See the [full workflow and limits](../specs/015-mcp-diagram-server/quickstart.md).
+Check API URL/proxy and stderr for connection failures; `DELIVERY_UNAVAILABLE`
+means checking the host directory and filesystem arrangement. Backend persistence
+remains authoritative; browser drafts are outside chat/export scope.
 
 ## Ports, health, and logs
 

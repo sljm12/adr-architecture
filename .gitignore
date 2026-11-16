@@ -13,6 +13,7 @@ test-results/
 *.db
 *.dump
 backups/
+.local-exports/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db

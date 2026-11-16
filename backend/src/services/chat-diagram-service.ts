@@ -372,11 +372,15 @@ export class ChatDiagramService {
         ...adr, componentIds: evidence.local.adrComponentLinks.filter(link => link.adrId === adr.id).map(link => link.componentId),
         relationshipIds: evidence.local.adrRelationshipLinks.filter(link => link.adrId === adr.id).map(link => link.relationshipId),
       }) });
+      // Eligible sources share one immediate parent. Read that document once per
+      // coordinated inspection, rather than reloading its entire graph for each source.
+      const sourceDocuments = new Map<string, DiagramDocument | undefined>();
       for (const source of resolved?.sources ?? []) {
         const immediate = evidence.rawSources.find(component => component.id === source.id)!;
         const canonicalId = 'canonicalSourceComponentId' in source ? source.canonicalSourceComponentId : source.id;
         const canonicalSource = evidence.rawSources.find(component => component.id === canonicalId)!;
-        const component = await context.diagrams.get(immediate.diagramId);
+        if (!sourceDocuments.has(immediate.diagramId)) sourceDocuments.set(immediate.diagramId, await context.diagrams.get(immediate.diagramId));
+        const component = sourceDocuments.get(immediate.diagramId);
         const projected = component?.components.find(component => component.id === source.id);
         if (!projected || !canonicalSource) throw new ApiConflictError('A saved supporting source cannot be resolved.', 'DIAGRAM_REFERENCE_BROKEN');
         records.push({ kind: 'source', data: { id: source.id, canonicalSourceComponentId: canonicalId, owningDiagramId: canonicalSource.diagramId, component: componentSchema.parse({ ...projected, ...source, id: projected.id, diagramId: projected.diagramId }) } });

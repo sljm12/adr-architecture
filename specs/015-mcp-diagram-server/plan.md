@@ -150,6 +150,25 @@ Migrations remain manual. Bundle the adapter as Node ESM with existing esbuild a
 
 [quickstart.md](quickstart.md) supplies validation stages. Planning checks document links, JSON, feature selection and repository lint; unimplemented scenarios are not reported as passed.
 
+## Implementation status (2026-11-16)
+
+Phases 1–6 are implemented, including saved Mermaid/aggregate HTML ZIP exports and
+verified exclusive host delivery. Phase 7 discovery/contracts and automated checks
+are implemented; [validation.md](validation.md) records exact executed results and
+open release gates. A qualifying real local client's human approval/cancel, file
+presentation and timed ten-minute workflow are unavailable. The full browser suite
+also has seven explicit failing cases, and the broad PostgreSQL suite has an
+existing deletion-scale timeout. All 18 chat-specific PostgreSQL tests pass on
+Node 24; the spec-sized workload meets every p95 target. This is not a full
+release-acceptance claim.
+
+ZIP setup additionally requires `ADR_DIAGRAM_EXPORT_ACCESS=shared-local-filesystem`
+as an explicit deployment declaration, because MCP cannot discover client filesystem
+read access. Actual reading/attachment still requires real-client validation.
+Unicode Mermaid filenames use standard UTF-8 headers. Spec-sized measurements
+identified repeated parent reads during source inspection; a transaction-local
+source-document cache preserves freshness while removing those repeated reads.
+
 ## Complexity Tracking
 
 No constitution violations. Two operational tables meet explicit restart-safe retry/checkpoint requirements; neither adds general revision history. One adapter and one SDK dependency implement local transport.

@@ -2,9 +2,9 @@
 
 ## Local MCP diagram tools
 
-Spec 015 phase 5 provides `list_diagrams`, `inspect_diagram`, `create_diagram`,
+The local adapter provides `list_diagrams`, `inspect_diagram`, `create_diagram`,
 `open_child_diagram`, `preview_diagram_edit`, `edit_diagram`,
-`inspect_diagram_recovery`, `recover_diagram` and `get_operation_result`. These
+`inspect_diagram_recovery`, `recover_diagram`, `get_operation_result` and `export_diagram`. These
 operate on backend saved state at all three levels. Save browser changes before
 inspecting them from chat. Apply migration `0010_mcp_diagram_server.sql` before
 using creation or editing against PostgreSQL.
@@ -20,7 +20,9 @@ local MCP client to spawn Node with the absolute bundle path:
       "command": "C:/absolute/path/to/node.exe",
       "args": ["D:/absolute/path/to/adr-architecture/mcp/build/main.mjs"],
       "env": {
-        "ADR_DIAGRAM_API_URL": "http://localhost:3000"
+        "ADR_DIAGRAM_API_URL": "http://localhost:3000",
+        "ADR_DIAGRAM_EXPORT_DIR": "D:/absolute/path/to/adr-architecture/.local-exports",
+        "ADR_DIAGRAM_EXPORT_ACCESS": "shared-local-filesystem"
       }
     }
   }
@@ -97,10 +99,48 @@ Browser diagram and ADR saves share a saved-state baseline. If chat changes save
 content while a browser draft is open, saving reports a conflict and retains the
 draft; reload and reconcile those edits before saving again.
 
-Export tools arrive in a later phase. Mermaid omits layout and ADR text;
-interactive HTML ZIP export includes active descendants and ADRs. Read-only tools
-need no form elicitation capability. Full real-client approval and export delivery
-acceptance remain release checks.
+For example, create a system, inspect its saved token, rename it and inspect recovery
+after an approved destructive edit. Replace the placeholders with returned values;
+generate a fresh UUID for each new request and preserve it for identical retries:
+
+```json
+{"name":"create_diagram","arguments":{"requestId":"<new request UUID>","name":"Payments","edits":[{"op":"add_element","id":"<new component UUID>","name":"Payment API","type":"software-system"}]}}
+{"name":"inspect_diagram","arguments":{"diagramId":"<created diagram UUID>"}}
+{"name":"edit_diagram","arguments":{"requestId":"<new request UUID>","diagramId":"<created diagram UUID>","expectedStateToken":"<inspection token>","edits":[{"op":"update_element","id":"<component UUID>","changes":{"name":"Payments Service"}}]}}
+{"name":"inspect_diagram_recovery","arguments":{"diagramId":"<diagram UUID after a destructive edit>"}}
+{"name":"recover_diagram","arguments":{"requestId":"<new request UUID>","diagramId":"<diagram UUID>","checkpointId":"<available checkpoint UUID>","expectedStateToken":"<current inspection token>"}}
+```
+
+Export saved content with either format:
+
+```json
+{"name":"export_diagram","arguments":{"diagramId":"<saved diagram UUID>","format":"mermaid"}}
+{"name":"export_diagram","arguments":{"diagramId":"<saved diagram UUID>","format":"html-zip"}}
+```
+
+Mermaid returns inline source, filename, MIME type, byte count and SHA-256. It covers
+one diagram and omits layout/ADR text. Empty scoped diagrams require HTML export.
+HTML ZIP includes exactly the selected active diagram, its active descendants,
+local ADR pages/Markdown and portable links. It excludes browser drafts and
+ancestor/sibling/trashed destinations. Limits are 32 MiB for gathered source and
+rendered files and 16 MiB for ZIP; invalid references or limits fail the whole export.
+
+Before ZIP export, create the configured absolute directory (`mkdir -p
+/absolute/repo/.local-exports` on macOS/Linux). Set
+`ADR_DIAGRAM_EXPORT_ACCESS=shared-local-filesystem` only when the adapter, client
+and user share access to it. This is an explicit deployment assertion; MCP cannot
+detect whether a remote client can read a local path. Run the adapter on the client
+host even when the API uses Docker. A container-only or remote path is unsupported.
+Missing/inaccessible configuration returns `DELIVERY_UNAVAILABLE`. Interrupted or
+unverified writes return `DELIVERY_FAILED`, with no completed-export claim. Files
+use exclusive random-suffixed names and are verified by byte count and hash.
+
+The client must read or attach the returned `hostPath`/`fileUri` for the user; a
+printed path alone does not complete delivery. Extract the actual ZIP, move its
+directory and open `index.html` offline. Completed files survive adapter restart;
+remove them manually when no longer needed. `.local-exports/` is ignored by Git.
+Read/export tools need no form elicitation. Complete real-client approval and
+delivery acceptance is tracked in [spec 015 validation](specs/015-mcp-diagram-server/validation.md).
 
 ![Alt text](images/logo.png)
 C4ADR (Pronouced Ceeee-Adder, bad pun in know) is a browser-based editor for structured software architecture diagrams. Components,

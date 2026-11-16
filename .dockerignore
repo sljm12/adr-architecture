@@ -21,6 +21,7 @@ e2e/
 **/tests/
 docs/
 backups/
+.local-exports/
 set_db.bat
 **/*.key
 **/*.pem
