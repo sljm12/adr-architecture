@@ -19,7 +19,7 @@ const details = {
   containerType: containerTypeSchema.nullable(), technology: z.string().trim().max(200).nullable(),
   position, size,
 };
-const groupDetails = { name, memberComponentIds: groupMemberIdsSchema, position, size };
+const groupDetails = { name, memberComponentIds: groupMemberIdsSchema.transform(values => values.map(value => value.toLowerCase())).pipe(groupMemberIdsSchema), position, size };
 const relationshipDetails = {
   sourceComponentId: uuid, targetComponentId: uuid, direction: relationshipDirectionSchema,
   label: z.string().trim().nullable(), protocol: z.string().trim().max(200).nullable(),
@@ -81,7 +81,7 @@ export const chatEditRequestSchema = z.object({ requestId: uuid, diagramId: uuid
 export const chatRecoveryRequestSchema = z.object({ requestId: uuid, diagramId: uuid, checkpointId: uuid, expectedStateToken: token }).strict();
 export const chatApprovalSchema = z.object({ impactToken: token, channel: z.literal('mcp-form-elicitation'), accepted: z.literal(true) }).strict();
 export const chatEditCommitSchema = z.object({ request: chatEditRequestSchema, approval: chatApprovalSchema.optional() }).strict();
-export const chatRecoveryCommitSchema = z.object({ request: chatRecoveryRequestSchema, approval: chatApprovalSchema }).strict();
+export const chatRecoveryCommitSchema = z.object({ request: chatRecoveryRequestSchema, approval: chatApprovalSchema.optional() }).strict();
 
 export const chatToolInputSchemas = {
   list_diagrams: chatListInputSchema,

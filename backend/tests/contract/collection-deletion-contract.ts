@@ -15,7 +15,7 @@ function dereference(value: unknown, path = contractPath): unknown {
     const target = file ? resolve(dirname(path), file) : path;
     const source = readFileSync(target, 'utf8');
     const document = target.endsWith('.yaml') ? JSON.parse(readFileSync(new URL('./diagram-deletion-summary-contract.json', import.meta.url), 'utf8')) : JSON.parse(source);
-    if (target.endsWith('.yaml')) expect(createHash('sha256').update(source).digest('hex')).toBe(document.sourceSha256);
+    if (target.endsWith('.yaml')) expect(createHash('sha256').update(source.replace(/\r?\n/g, '\r\n')).digest('hex')).toBe(document.sourceSha256);
     return dereference(pointer.split('/').slice(1).reduce((v: unknown, key: string) => (v as Record<string, unknown>)[key], document), target);
   }
   return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, dereference(v, path)]));

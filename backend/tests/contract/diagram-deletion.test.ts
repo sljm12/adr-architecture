@@ -22,7 +22,7 @@ function dereference(value: unknown, path = contractPath): unknown {
     const source = readFileSync(target, 'utf8');
     // Pin the four referenced legacy YAML schemas; fail if their source changes.
     const document = target.endsWith('.yaml') ? JSON.parse(readFileSync(new URL('./diagram-deletion-summary-contract.json', import.meta.url), 'utf8')) : JSON.parse(source);
-    if (target.endsWith('.yaml')) expect(createHash('sha256').update(source).digest('hex')).toBe(document.sourceSha256);
+    if (target.endsWith('.yaml')) expect(createHash('sha256').update(source.replace(/\r?\n/g, '\r\n')).digest('hex')).toBe(document.sourceSha256);
     const schema = pointer.split('/').slice(1).reduce((v: unknown, key: string) => (v as Record<string, unknown>)[key], document);
     return dereference(schema, target);
   }

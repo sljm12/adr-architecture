@@ -2,8 +2,9 @@
 
 ## Local MCP diagram tools
 
-Spec 015 phase 4 provides `list_diagrams`, `inspect_diagram`, `create_diagram`,
-`open_child_diagram`, additive `edit_diagram` and `get_operation_result`. These
+Spec 015 phase 5 provides `list_diagrams`, `inspect_diagram`, `create_diagram`,
+`open_child_diagram`, `preview_diagram_edit`, `edit_diagram`,
+`inspect_diagram_recovery`, `recover_diagram` and `get_operation_result`. These
 operate on backend saved state at all three levels. Save browser changes before
 inspecting them from chat. Apply migration `0010_mcp_diagram_server.sql` before
 using creation or editing against PostgreSQL.
@@ -67,7 +68,7 @@ elements require Application/Datastore type, description and technology; interna
 Components require description and technology. Supporting occurrences use eligible
 source UUIDs from inspection and retain source-owned details.
 
-Requests support up to 100 edits and 1 MiB. Additions commit atomically. Saved and
+Requests support up to 100 edits and 1 MiB. Ordered edits commit atomically. Saved and
 explicit positions remain protected unless `rearrange: true` is supplied. Retry an
 interrupted mutation with identical input and the same request UUID, or look up
 that UUID using `get_operation_result`. A committed retry returns the original
@@ -76,9 +77,30 @@ under a committed UUID returns `REQUEST_ID_REUSED`. `STATE_CONFLICT` requires a 
 inspection and request UUID. Not-recorded status does not prove no request is in
 flight; backend unavailability leaves the outcome unknown.
 
-Updates, removals, recovery and export tools are delivered in subsequent phases.
-Mermaid omits layout and ADR text; interactive HTML ZIP export includes active
-descendants and ADRs. The read-only tools need no form elicitation capability.
+Use `preview_diagram_edit` with the same edit request to review exact values and
+dependencies before changing saved content. Renames, layout changes and additions
+need no confirmation. Removals, content replacements, relationship retargeting,
+reclassification and membership loss require a human form with explicit acceptance.
+Clients without form elicitation receive `CONFIRMATION_UNAVAILABLE`; tool arguments
+and stored artifact text cannot grant approval. Canceling or failing approval saves
+nothing. Changes while the form is open require fresh inspection and approval.
+
+Each successful destructive chat edit replaces that diagram's one durable recovery
+checkpoint. Inspect it with `inspect_diagram_recovery`, then call `recover_diagram`
+with a new request UUID, diagram UUID, checkpoint UUID and current saved token.
+Recovery requires a separate human form, preserves original identities and ADRs,
+and consumes the checkpoint. It survives API/adapter restart, but newer saved work
+or conflicting dependencies make it ineligible. Replay the identical committed
+request to reconcile a lost response, including after checkpoint consumption.
+
+Browser diagram and ADR saves share a saved-state baseline. If chat changes saved
+content while a browser draft is open, saving reports a conflict and retains the
+draft; reload and reconcile those edits before saving again.
+
+Export tools arrive in a later phase. Mermaid omits layout and ADR text;
+interactive HTML ZIP export includes active descendants and ADRs. Read-only tools
+need no form elicitation capability. Full real-client approval and export delivery
+acceptance remain release checks.
 
 ![Alt text](images/logo.png)
 C4ADR (Pronouced Ceeee-Adder, bad pun in know) is a browser-based editor for structured software architecture diagrams. Components,

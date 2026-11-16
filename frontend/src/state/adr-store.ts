@@ -143,9 +143,9 @@ export const useAdrStore = create<State>((set, get) => ({
     let writeAttempted = false;
     try {
       writeAttempted = true;
-      saved = normalizeRecord(snapshot.id ? await adrClient.update(snapshot.id, validation.data) : await adrClient.create(snapshot.diagramId, validation.data));
-      if (!sameIds(snapshot.componentIds, saved.componentIds)) saved = normalizeRecord(await adrClient.replaceLinks(saved.id, { componentIds: snapshot.componentIds }));
-      if (!sameIds(snapshot.relationshipIds, saved.relationshipIds)) saved = normalizeRecord(await adrClient.replaceRelationshipLinks(saved.id, { relationshipIds: snapshot.relationshipIds }));
+      saved = normalizeRecord(snapshot.id ? await adrClient.update(snapshot.id, validation.data, snapshot.diagramId) : await adrClient.create(snapshot.diagramId, validation.data));
+      if (!sameIds(snapshot.componentIds, saved.componentIds)) saved = normalizeRecord(await adrClient.replaceLinks(saved.id, { componentIds: snapshot.componentIds }, snapshot.diagramId));
+      if (!sameIds(snapshot.relationshipIds, saved.relationshipIds)) saved = normalizeRecord(await adrClient.replaceRelationshipLinks(saved.id, { relationshipIds: snapshot.relationshipIds }, snapshot.diagramId));
       if (get().draft !== snapshot) { set({ status: 'unsaved', error: null }); return false; }
       history.reset({ ...saved }); set(state => ({ draft: saved, status: 'saved', error: null, fieldErrors: {}, records: replaceSummary(state.records, summary(saved!)), ...historyState() })); void get().loadComponentAdrCounts(snapshot.diagramId); if (get().componentSummaryComponentId) void get().loadComponentSummary(snapshot.diagramId, get().componentSummaryComponentId!); return true;
     }
@@ -165,7 +165,7 @@ export const useAdrStore = create<State>((set, get) => ({
     if (!draft?.id || get().deleteStatus === 'deleting') return false;
     set({ deleteStatus: 'deleting', deleteError: null, deleteBlockers: [], deleteMessage: null });
     try {
-      await adrClient.remove(draft.id);
+      await adrClient.remove(draft.id, draft.diagramId);
       const deletedId = draft.id;
       const diagramId = draft.diagramId;
       history.reset(emptyDraft(diagramId));

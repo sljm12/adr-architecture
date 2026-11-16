@@ -1841,6 +1841,7 @@
       },
       "RecoveryCommit": {
         "type": "object",
+        "description": "Approval is required for a new recovery commit. It may be omitted to reconcile an identical already committed request; the backend returns that result before checkpoint or approval checks.",
         "properties": {
           "request": {
             "$ref": "#/components/schemas/RecoveryRequest"
@@ -1850,8 +1851,7 @@
           }
         },
         "required": [
-          "request",
-          "approval"
+          "request"
         ],
         "additionalProperties": false
       },

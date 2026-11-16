@@ -61,7 +61,7 @@ describe('ADR draft state', () => {
     useAdrStore.getState().update(draft => ({ ...draft, title: record.title, context: record.context, decision: record.decision, consequences: record.consequences }));
     useAdrStore.getState().setComponentIds([componentId]);
     await useAdrStore.getState().save();
-    expect(replaceLinks).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000404', { componentIds: [componentId] });
+    expect(replaceLinks).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000404', { componentIds: [componentId] }, record.diagramId);
     expect(useAdrStore.getState().draft?.componentIds).toEqual([componentId]);
   });
 });

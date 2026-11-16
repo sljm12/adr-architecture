@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { buildStdioServer } from './build-server';
 import { buildApp } from '../../backend/src/api/app';
 import { componentRecoveryFixture } from '../../backend/tests/component-recovery-fixture';
 import { AdrRepository } from '../../backend/src/persistence/adr-repository';
@@ -9,9 +9,7 @@ import { GraphTransaction } from '../../backend/src/persistence/graph-transactio
 import { chatListResultSchema, chatInspectionResultSchema } from '../../shared/src/index';
 import { spawnStdioServer } from './stdio-harness';
 
-beforeAll(() => {
-  execFileSync(process.execPath, ['node_modules/esbuild/bin/esbuild', 'mcp/src/main.ts', '--bundle', '--platform=node', '--format=esm', '--packages=external', '--target=node24', '--outfile=mcp/build/main.mjs']);
-});
+beforeAll(buildStdioServer);
 
 describe('spawned read-only MCP discovery', () => {
   it('discovers schemas, follows all saved pages and treats stored instructions as data', async () => {
@@ -29,7 +27,7 @@ describe('spawned read-only MCP discovery', () => {
     try {
       const before = await new GraphTransaction(repository, adrs).readArchiveSnapshot();
       const tools = (await harness.client.listTools()).tools;
-      expect(tools.map(tool => tool.name).sort()).toEqual(['create_diagram', 'open_child_diagram', 'edit_diagram', 'get_operation_result', 'list_diagrams', 'inspect_diagram'].sort());
+      expect(tools.map(tool => tool.name).sort()).toEqual(['create_diagram', 'open_child_diagram', 'edit_diagram', 'preview_diagram_edit', 'inspect_diagram_recovery', 'recover_diagram', 'get_operation_result', 'list_diagrams', 'inspect_diagram'].sort());
       for (const tool of tools.filter(tool => ['list_diagrams', 'inspect_diagram', 'get_operation_result'].includes(tool.name))) {
         expect(tool.annotations?.readOnlyHint).toBe(true);
         expect(tool.inputSchema.additionalProperties).toBe(false);

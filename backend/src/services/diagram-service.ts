@@ -5,6 +5,7 @@ import type { DiagramRepositoryLike, MaybePromise, RemoveComponentResult, Remove
 import { ApiValidationError } from '../api/errors';
 import { ContainerContextService, resolveContainerScope, findPostgresError } from './container-context';
 import { ComponentContextService } from './component-context';
+import { savedResponse } from './saved-state';
 import { GraphTransaction } from '../persistence/graph-transaction';
 import { ApiConflictError } from '../api/errors';
 import type { RestoreConfirmation, RestoreImpact, TrashImpact, TrashConfirmation } from '../../../shared/src/index';
@@ -69,6 +70,9 @@ function assertApiInvariants(document: DiagramDocument): void {
 }
 
 export class DiagramService {
+  savedResponse<T>(id: string | undefined, ifMatch: string | undefined, action: (service: DiagramService) => Promise<T>, target: (result: T) => string = () => id!) {
+    return savedResponse(this.repository, this.adrs, id, ifMatch, context => action(new DiagramService(context.diagrams, context.adrs)), target);
+  }
   private readonly containerContext: ContainerContextService;
   private readonly graph: GraphTransaction;
   private readonly componentContext: ComponentContextService;
@@ -370,6 +374,15 @@ export class DiagramService {
       if (!saved) throw new DiagramNotFoundError('Diagram not found');
       return saved;
     });
+  }
+
+  /** Validate an ordered chat step against transaction-scoped repositories, without saving. */
+  async validateEditTransition(previous: DiagramDocument, incoming: DiagramDocument): Promise<void> {
+    if (await this.repository.getGraphMembership(previous.id)) await this.assertActiveAncestors(previous.id, this.repository);
+    this.assertDocumentTransition(previous, incoming);
+    const blockers = await this.hierarchyBlockers(incoming, this.repository);
+    if (blockers.length) throw new ApiConflictError('Keep owners and sources used by active or recoverable children.', 'DIAGRAM_DEPENDENCY', undefined, undefined, blockers);
+    await this.assertArtifactRemovalAllowed(previous, incoming, this.adrs);
   }
 
   private assertDocumentTransition(previous: DiagramDocument, incoming: DiagramDocument): void {

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { buildStdioServer } from '../../mcp/tests/build-server';
 import { test, expect } from '@playwright/test';
 import { buildApp } from '../../backend/src/api/app';
 import { DiagramRepository } from '../../backend/src/persistence/diagram-repository';
@@ -9,7 +9,7 @@ import { openLibraryDiagram } from './library-controls';
 import { componentTestDatabase, postgresEnabled } from '../../backend/tests/persistence/component-test-database';
 
 test('opens the three-level architecture authored through stdio in the saved editor', async ({ page }) => {
-  execFileSync(process.execPath, ['node_modules/esbuild/bin/esbuild', 'mcp/src/main.ts', '--bundle', '--platform=node', '--format=esm', '--packages=external', '--target=node24', '--outfile=mcp/build/main.mjs']);
+  buildStdioServer();
   const database = postgresEnabled ? await componentTestDatabase() : undefined;
   const diagrams = database?.diagrams ?? new DiagramRepository(), app = buildApp(diagrams, database?.adrs ?? new AdrRepository());
   const address = await app.listen({ port: 0, host: '127.0.0.1' });

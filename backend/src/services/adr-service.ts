@@ -22,6 +22,7 @@ import type { DiagramRepositoryLike } from '../persistence/diagram-repository';
 import { ApiConflictError, ApiValidationError, DependencyConflictError } from '../api/errors';
 import { ContainerContextService } from './container-context';
 import { ComponentContextService } from './component-context';
+import { savedResponse } from './saved-state';
 
 export class AdrNotFoundError extends Error {}
 export class AdrDiagramNotFoundError extends Error {}
@@ -30,6 +31,10 @@ export class AdrRelationshipNotFoundError extends Error {}
 export class AdrDependencyConflictError extends DependencyConflictError {}
 
 export class AdrService {
+  async savedResponse<T>(id: string, isDiagram: boolean, ifMatch: string | undefined, action: (service: AdrService) => Promise<T>) {
+    const diagramId = isDiagram ? id : (await this.load(id)).diagramId;
+    return savedResponse(this.diagrams, this.adrs, diagramId, ifMatch, context => action(new AdrService(context.adrs!, context.diagrams)), () => diagramId);
+  }
   private readonly graph: GraphTransaction;
 
   constructor(private readonly adrs: AdrRepositoryLike, private readonly diagrams: DiagramRepositoryLike) {

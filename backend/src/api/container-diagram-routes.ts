@@ -12,7 +12,9 @@ export function registerContainerDiagramRoutes(app: FastifyInstance, _repository
   });
   app.post<{ Params:{ diagramId:string; componentId:string } }>('/diagrams/:diagramId/components/:componentId/container-diagram', async (request, reply) => {
     try {
-      const result = await service.createOrOpenContainerDiagram(request.params.diagramId, request.params.componentId);
+      const saved = await service.savedResponse(request.params.diagramId, request.headers['if-match'], scoped => scoped.createOrOpenContainerDiagram(request.params.diagramId, request.params.componentId), result => result.document.id);
+      const result = saved.result;
+      reply.header('ETag', saved.etag);
       return reply.code(result.created ? 201 : 200).send(diagramDocumentSchema.parse(result.document));
     } catch (error) { if (error instanceof ContainerContextNotFoundError) return reply.code(404).send({ message:error.message }); return sendError(reply,error); }
   });

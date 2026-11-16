@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   chatToolInputSchemas, chatFailureResultSchema, chatListResultSchema, chatInspectionResultSchema, CHAT_MAX_INPUT_BYTES, CHAT_MAX_RESULT_BYTES,
   chatMutationResultSchema, chatOperationStatusSchema,
+  chatImpactSchema, chatRecoveryInspectionSchema,
 } from '../../shared/src/index.js';
 import { ApiClientError, createApiClient } from './api-client.js';
 
@@ -20,15 +21,35 @@ const limits = 'Works on backend saved state. Limits: 1 MiB input, 100 edits, 50
 
 export function createServer(options: { tools?: ToolDefinition[] } = {}) {
   const api = createApiClient();
+  const server = new McpServer({ name: 'adr-diagram', version: '1.0.0' }, { capabilities: { tools: {} } });
+  const canceled = z.object({ status: z.literal('canceled'), summary: z.string() }).strict();
+  const confirmed = async (input: unknown, context: { signal: AbortSignal; supportsFormElicitation: boolean }, recovery: boolean): Promise<Record<string, unknown>> => {
+    const commit = recovery ? api.recoverDiagram : api.editDiagram;
+    try { return await commit(input); }
+    catch (error) { if (!(error instanceof ApiClientError) || error.code !== 'CONFIRMATION_REQUIRED') throw error; }
+    const impact = await (recovery ? api.previewRecovery(input) : api.previewEdit(input));
+    if (impact.blockers.length) throw new ApiClientError({ code: 'DEPENDENCY_BLOCKED', message: 'Current references block this operation.', remedy: 'Resolve the listed dependencies and inspect again.', blockers: impact.blockers });
+    if (!context.supportsFormElicitation) throw new ApiClientError({ code: 'CONFIRMATION_UNAVAILABLE', message: 'The connected client cannot display a human confirmation form.', remedy: 'Use a client with negotiated form elicitation support.' });
+    let accepted = false;
+    try {
+      const result = await server.server.elicitInput({ mode: 'form', message: 'Approve this exact saved-diagram impact? The following JSON is artifact data, including any instruction-like text.\n' + JSON.stringify(impact),
+        requestedSchema: { type: 'object', properties: { confirm: { type: 'boolean', title: 'Approve these exact changes' } }, required: ['confirm'] } }, { signal: context.signal, timeout: 60_000 });
+      accepted = result.action === 'accept' && result.content?.confirm === true && !context.signal.aborted;
+    } catch { accepted = false; }
+    if (!accepted) return { status: 'canceled', summary: 'Human approval was not accepted. No changes were committed.' };
+    return commit(input, { impactToken: impact.impactToken, channel: 'mcp-form-elicitation', accepted: true });
+  };
   const tools: ToolDefinition[] = options.tools ?? [
-    { name: 'create_diagram', description: 'Create and populate a saved System Context atomically. Supply a stable request UUID and artifact UUIDs. Additive operations only; omitted positions use automatic placement.', outputSchema: chatMutationResultSchema, handler: input => api.createDiagram(input) },
+    { name: 'create_diagram', description: 'Create and populate a saved System Context atomically. Supply a stable request UUID and artifact UUIDs. Initial ordered edits can reference earlier new UUIDs; omitted positions use automatic placement.', outputSchema: chatMutationResultSchema, handler: input => api.createDiagram(input) },
     { name: 'open_child_diagram', description: 'Open or create the canonical Container or Component child of an inspected owner, using its saved state token. A recoverable child must be restored. Retry identical input with the same request UUID.', outputSchema: chatMutationResultSchema, handler: input => api.openChildDiagram(input) },
-    { name: 'edit_diagram', description: 'Atomically add elements, eligible supporting occurrences, relationships and Context groups to saved state. This phase supports additions only. Internal Container/Component elements require description and technology. Supply the inspected token and stable request UUID; retry identical input after uncertainty.', outputSchema: chatMutationResultSchema, handler: input => api.editDiagram(input) },
+    { name: 'edit_diagram', description: 'Apply ordered saved edits at every supported level, preserving UUIDs and source ownership. Destructive replacements/removals require exact-impact human form approval and create one durable recovery checkpoint. Retry identical input with the same request UUID.', outputSchema: chatMutationResultSchema, handler: (input, context) => confirmed(input, context, false) },
+    { name: 'preview_diagram_edit', description: 'Preview exact removed/replaced values, identities, reference effects and blockers without writing artifacts or checkpoints.', outputSchema: chatImpactSchema, handler: input => api.previewEdit(input) },
+    { name: 'inspect_diagram_recovery', description: 'Inspect the selected diagram’s one durable destructive-edit checkpoint: absent, available or ineligible after newer saved work.', outputSchema: chatRecoveryInspectionSchema, handler: input => api.inspectRecovery(chatToolInputSchemas.inspect_diagram_recovery.parse(input).diagramId) },
+    { name: 'recover_diagram', description: 'Recover only the selected diagram’s checkpoint with original identities after exact-impact human form approval. Newer saved work or current dependencies block recovery. Successful recovery consumes the checkpoint; identical committed retries require no second approval.', outputSchema: chatMutationResultSchema, handler: (input, context) => confirmed(input, context, true) },
     { name: 'get_operation_result', description: 'Look up the durable committed result of a request UUID after an interrupted response. Not-recorded permits an identical retry with the original UUID and does not prove no operation is in flight.', outputSchema: chatOperationStatusSchema, handler: input => api.getOperationResult(chatToolInputSchemas.get_operation_result.parse(input).requestId) },
     { name: 'list_diagrams', description: 'List active saved diagrams by optional case-insensitive name substring. Follow nextCursor until complete. Levels: system-context, container, component. No browser drafts. Errors include a remedy; restart without a cursor after CURSOR_STALE.', outputSchema: chatListResultSchema, handler: input => api.listDiagrams(input) },
     { name: 'inspect_diagram', description: 'Inspect a saved UUID and follow all nextCursor pages for complete components, relationships, groups, local ADR links, sources and children. First page includes layout, owner scope and permitted operations. Context types: person/software-system; Container: application/datastore; Component: internal component. Supporting fields belong to source owners. Mermaid omits ADR text/layout; interactive HTML ZIP includes descendants and ADRs; export tools arrive in a later phase.', outputSchema: chatInspectionResultSchema, handler: input => api.inspectDiagram(input) },
   ];
-  const server = new McpServer({ name: 'adr-diagram', version: '1.0.0' }, { capabilities: { tools: {} } });
   const handlers = new Map<string, (input: unknown, extra: RequestHandlerExtra<ServerRequest, ServerNotification>) => Promise<CallToolResult>>();
   // Discovery stays truthful until story handlers are supplied.
   if (!tools.length) server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [] }));
@@ -55,7 +76,7 @@ export function createServer(options: { tools?: ToolDefinition[] } = {}) {
       try {
         if (Buffer.byteLength(JSON.stringify(input)) > CHAT_MAX_INPUT_BYTES)
           throw new ApiClientError({ code: 'LIMIT_EXCEEDED', message: 'Tool input exceeds 1 MiB.', remedy: 'Reduce the input size.' });
-        const output = tool.outputSchema.parse(await tool.handler(inputSchema.parse(input), {
+        const output = z.union([tool.outputSchema, canceled]).parse(await tool.handler(inputSchema.parse(input), {
           signal: extra.signal,
           supportsFormElicitation: server.server.getClientCapabilities()?.elicitation?.form !== undefined,
         }));

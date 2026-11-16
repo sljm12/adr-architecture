@@ -8,6 +8,7 @@ import { assertDiagramInvariants, containerContextSchema, componentContextSchema
 import { getComponentScope, getDiagramOwnerId, type ComponentAvailability } from '../../../shared/src/index';
 import { useAdrStore } from './adr-store';
 import { adrClient } from '../api/adr-client';
+import { adoptSavedResponse, invalidateSavedBaselines } from './saved-baseline';
 
 export type ContainerEdit = { name: string; description: string; technology: string; containerType: ContainerType };
 export type C4ComponentEdit = { name: string; description: string; technology: string };
@@ -104,6 +105,7 @@ export function getRetainedExportDiagrams(): Record<string, DiagramDocument> {
   return structuredClone(Object.fromEntries([...retained].map(([id, value]) => [id, value.document])));
 }
 export function invalidateArchiveDiagrams(ids: string[]): void {
+  invalidateSavedBaselines(ids);
   for (const id of ids) retained.delete(id);
   if (ids.length) { loadRequest++; useDiagramStore.setState({ navigationStatus: 'idle', loadError: null }); }
   if (savedMetadata && ids.includes(savedMetadata.id)) savedMetadata = null;
@@ -277,6 +279,7 @@ export const useDiagramStore = create<State>((set, get) => ({
   canUndo: false,
   canRedo: false,
   open: (input, retainHistory = false) => {
+    adoptSavedResponse(input);
     set({ dependencyError: null });
     const current = get().document;
     if (retainHistory && current && current.id !== input.id) {

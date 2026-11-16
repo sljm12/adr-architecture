@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { buildStdioServer } from './build-server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { chatListResultSchema } from '../../shared/src/index';
@@ -8,16 +8,14 @@ import { spawnStdioServer, SpawnedTransport } from './stdio-harness';
 
 const page = { savedState: true, complete: true, nextCursor: null, items: [], counts: {} };
 
-beforeAll(() => {
-  execFileSync(process.execPath, ['node_modules/esbuild/bin/esbuild', 'mcp/src/main.ts', '--bundle', '--platform=node', '--format=esm', '--packages=external', '--target=node24', '--outfile=mcp/build/main.mjs']);
-});
+beforeAll(buildStdioServer);
 
 describe('MCP server foundation', () => {
   it('negotiates stdio, advertises only implemented tools and shuts down on EOF', async () => {
     const harness = await spawnStdioServer();
     try {
       expect(harness.client.getServerVersion()?.name).toBe('adr-diagram');
-      expect((await harness.client.listTools()).tools.map(tool => tool.name).sort()).toEqual(['create_diagram', 'edit_diagram', 'get_operation_result', 'inspect_diagram', 'list_diagrams', 'open_child_diagram']);
+      expect((await harness.client.listTools()).tools.map(tool => tool.name).sort()).toEqual(['create_diagram', 'edit_diagram', 'get_operation_result', 'inspect_diagram', 'inspect_diagram_recovery', 'list_diagrams', 'open_child_diagram', 'preview_diagram_edit', 'recover_diagram']);
       expect(harness.transport.messages.length).toBeGreaterThan(0);
     } finally { await harness.close(); }
   });

@@ -3,6 +3,7 @@ import {
   chatErrorSchema, htmlExportSourceSchema, chatListInputSchema, chatInspectInputSchema, chatListResultSchema, chatInspectionResultSchema, CHAT_MAX_INPUT_BYTES,
   CHAT_MAX_RESULT_BYTES, CHAT_MAX_HTML_SOURCE_BYTES, type ChatError,
   chatCreateRequestSchema, chatChildRequestSchema, chatEditRequestSchema, chatMutationResultSchema, chatOperationStatusSchema, uuidSchema,
+  chatApprovalSchema, chatImpactSchema, chatRecoveryRequestSchema, chatRecoveryInspectionSchema,
 } from '../../shared/src/index.js';
 
 export class ApiClientError extends Error {
@@ -101,10 +102,14 @@ export function createApiClient(options: { baseUrl?: string; fetch?: typeof fetc
       const payload = chatChildRequestSchema.parse(input);
       return mutate('/chat/diagrams/' + payload.diagramId + '/children', payload);
     },
-    editDiagram: (input: unknown) => {
+    editDiagram: (input: unknown, approval?: z.infer<typeof chatApprovalSchema>) => {
       const payload = chatEditRequestSchema.parse(input);
-      return mutate('/chat/diagrams/' + payload.diagramId + '/edits', { request: payload });
+      return mutate('/chat/diagrams/' + payload.diagramId + '/edits', { request: payload, approval });
     },
+    previewEdit: (input: unknown) => { const payload = chatEditRequestSchema.parse(input); return request('/chat/diagrams/' + payload.diagramId + '/edit-preview', chatImpactSchema, { payload }); },
+    inspectRecovery: (diagramId: string) => request('/chat/diagrams/' + uuidSchema.parse(diagramId) + '/recovery', chatRecoveryInspectionSchema),
+    previewRecovery: (input: unknown) => { const payload = chatRecoveryRequestSchema.parse(input); return request('/chat/diagrams/' + payload.diagramId + '/recovery-preview', chatImpactSchema, { payload }); },
+    recoverDiagram: (input: unknown, approval?: z.infer<typeof chatApprovalSchema>) => { const payload = chatRecoveryRequestSchema.parse(input); return mutate('/chat/diagrams/' + payload.diagramId + '/recovery', { request: payload, approval }); },
     getOperationResult: async (requestId: string) => {
       const id = uuidSchema.parse(requestId);
       try { return await request('/chat/operations/' + id, chatOperationStatusSchema); }

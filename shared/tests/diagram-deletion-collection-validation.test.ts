@@ -21,7 +21,7 @@ describe('strict collection deletion boundaries', () => {
         const [file, pointer] = value.$ref.split('#'); const targetPath = file ? resolve(dirname(source), file) : source;
         const text = readFileSync(targetPath, 'utf8');
         const document = targetPath.endsWith('.yaml') ? JSON.parse(readFileSync(resolve('backend/tests/contract/diagram-deletion-summary-contract.json'), 'utf8')) : JSON.parse(text);
-        if (targetPath.endsWith('.yaml')) expect(createHash('sha256').update(text).digest('hex')).toBe(document.sourceSha256);
+        if (targetPath.endsWith('.yaml')) expect(createHash('sha256').update(text.replace(/\r?\n/g, '\r\n')).digest('hex')).toBe(document.sourceSha256);
         return dereference(pointer.split('/').slice(1).reduce((v: unknown, key: string) => (v as Record<string, unknown>)[key], document), targetPath);
       }
       return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, dereference(v, source)]));

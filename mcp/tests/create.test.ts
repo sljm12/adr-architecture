@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { buildStdioServer } from './build-server';
 import { beforeAll, expect, it } from 'vitest';
 import { buildApp } from '../../backend/src/api/app';
 import { DiagramRepository } from '../../backend/src/persistence/diagram-repository';
@@ -7,7 +7,7 @@ import { spawnStdioServer } from './stdio-harness';
 import { createHierarchy } from './create-workflow';
 import { componentTestDatabase, postgresEnabled } from '../../backend/tests/persistence/component-test-database';
 
-beforeAll(() => { execFileSync(process.execPath, ['node_modules/esbuild/bin/esbuild', 'mcp/src/main.ts', '--bundle', '--platform=node', '--format=esm', '--packages=external', '--target=node24', '--outfile=mcp/build/main.mjs']); });
+beforeAll(buildStdioServer);
 it('creates all three levels over stdio and replays saved results after adapter/API restart', async () => {
   const database = postgresEnabled ? await componentTestDatabase() : undefined;
   const diagrams = database?.diagrams ?? new DiagramRepository(), adrs = database?.adrs ?? new AdrRepository();
