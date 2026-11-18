@@ -9,9 +9,34 @@ operate on backend saved state at all three levels. Save browser changes before
 inspecting them from chat. Apply migration `0010_mcp_diagram_server.sql` before
 using creation or editing against PostgreSQL.
 
-Use Node.js 24, install root dependencies with `npm ci`, start the existing backend
-and PostgreSQL using the setup below, then run `npm run build:mcp`. Configure your
-local MCP client to spawn Node with the absolute bundle path:
+### Build the MCP module
+
+Use Node.js 24 or newer. From the repository root, install dependencies and build:
+
+```powershell
+npm ci
+npm run build:mcp
+```
+
+If dependencies are already installed, run only `npm run build:mcp`. The build
+compiles the shared module and MCP module, then bundles the MCP entry point into
+`mcp/build/main.mjs`.
+
+To use the tools, start the backend and PostgreSQL using the setup below and apply
+migration `0010_mcp_diagram_server.sql`. You can launch the built module from the
+repository root in PowerShell:
+
+```powershell
+$env:ADR_DIAGRAM_API_URL = "http://localhost:3000"
+node .\mcp\build\main.mjs
+```
+
+The server communicates over stdio and may appear idle when launched directly;
+an MCP client sends requests through its standard input.
+
+### Configure an MCP client
+
+Configure your local MCP client to spawn Node with the absolute bundle path:
 
 ```json
 {
